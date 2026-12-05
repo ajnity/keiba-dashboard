@@ -134,6 +134,7 @@ const state = {
   predSel: new Map(),     // raceId -> 選択中の予測ファイルのキー
   predTouched: new Set(), // 利用者が手で切り替えた raceId
   records: new Map(),     // raceId -> recordJson
+  histories: new Map(),   // horseName -> historyJson（馬ごとの通算履歴。馬データの拡張）
   plans: [],              // plans.json の参加予定（{race_id, status, mode}）
   savedDir: null,         // 前回選んだフォルダ（許可待ちのときに保持）
   restoring: false,       // 端末内保存からの復元中（再保存しない）
@@ -222,18 +223,73 @@ function chainSort(chain, valFn) {
     return 0;
   };
 }
-/* ピークの矢印：着差の推移（直近3走の平均 − その前3走の平均）。+が改善。 */
-function trendOf(runs) {
-  const ms = [...runs].sort((a, b) => (a.date < b.date ? -1 : 1))
-    .map(p => marginNum(p.margin)).filter(v => v !== null);
-  if (ms.length < 4) return null;
-  const recent = ms.slice(-3);
-  const prior = ms.slice(-6, -3);
-  if (!prior.length) return null;
-  const avg = a => a.reduce((s, v) => s + v, 0) / a.length;
-  const delta = avg(prior) - avg(recent);
-  const arrow = delta >= 0.3 ? "↗" : delta <= -0.3 ? "↘" : "→";
-  return { arrow, delta };
+/* ピークの矢印：今日と同じ馬場・距離でのタイム更新の傾向（モデルのピークと同じ見方）。
+   馬場でタイムが歪むため、良・稍重の走りだけを使う（重・不良は除く。除いた数は dropped で返す）。
+   斤量補正（1kg＝0.1秒、その馬の最軽量に揃える）を入れて時系列で比べる。
+   直近の走りがベストから0.2秒以内なら↗、0.5秒以上離れていれば↘、その間は→。
+   delta は「直近の走りとベストの差（秒）」で、小さいほど上向き。
+   使える走りが3走未満なら arrow は null（材料不足）。プールに入れるときは要注意の目印。 */
+function trendOf(runs, surface, distance) {
+  const same = [...runs].filter(p => p.surface === surface && p.distance === distance);
+  if (!same.length) return null;
+  const ok = p => p.going === "良" || p.going === "稍重";
+  const dropped = same.filter(p => !ok(p)).length;
+  const rs = same.filter(ok)
+    .map(p => ({ sec: timeToSec(p.time), w: (typeof p.weight_carried === "number" ? p.weight_carried : null), date: p.date }))
+    .filter(p => p.sec !== null)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  if (rs.length < 3) return { arrow: null, delta: null, used: rs.length, dropped };
+  const ws = rs.map(p => p.w).filter(w => w !== null);
+  const wmin = ws.length ? Math.min(...ws) : null;
+  const corr = p => p.sec - (p.w !== null && wmin !== null ? (p.w - wmin) * 0.1 : 0);
+  const best = Math.min(...rs.map(corr));
+  const gap = Math.round((corr(rs[rs.length - 1]) - best) * 10) / 10;
+  const arrow = gap <= 0.2 ? "↗" : gap >= 0.5 ? "↘" : "→";
+  return { arrow, delta: gap, used: rs.length, dropped };
+}
+
+/* 距離の経験：その馬の全ての走りを距離の数直線（1000〜3600m）に置く。
+   印の形＝馬場（●芝・■ダート）、色＝格（Ⅰ赤・Ⅱ橙・Ⅲ黄土・L/OP青灰・その他灰）、
+   3着以内は塗りつぶし、4着以下は輪郭のみ。今日の距離に縦線。同じ距離は縦に積む（古い順に下から）。 */
+function gradeColor(g) {
+  if (g === "GI" || g === "G1" || g === "JpnI") return "#d43d2a";
+  if (g === "GII" || g === "JpnII") return "#e08a1e";
+  if (g === "GIII" || g === "G3" || g === "JpnIII") return "#9a8414";
+  if (g === "L" || g === "OP") return "#5b84c4";
+  return "#9a9a9a";
+}
+function distLineSVG(runs, today) {
+  const W = 196, H = 42, X0 = 8, X1 = 188, BASE = 30;
+  const xs = d => X0 + (Math.max(1000, Math.min(3600, d)) - 1000) / 2600 * (X1 - X0);
+  const byDist = new Map();
+  for (const p of [...runs].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    if (typeof p.distance !== "number") continue;
+    if (!byDist.has(p.distance)) byDist.set(p.distance, []);
+    byDist.get(p.distance).push(p);
+  }
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="距離の経験">`;
+  s += `<line x1="${X0}" y1="${BASE}" x2="${X1}" y2="${BASE}" stroke="var(--hatch-widget-border, #ccc)" stroke-width="1"/>`;
+  for (const t of [1200, 1800, 2400, 3000, 3600]) {
+    s += `<text x="${xs(t)}" y="${H - 1}" font-size="7" text-anchor="middle" fill="var(--hatch-widget-muted, #888)">${t}</text>`;
+  }
+  if (today && typeof today.distance === "number") {
+    const tx = xs(today.distance);
+    s += `<line x1="${tx}" y1="2" x2="${tx}" y2="${BASE}" stroke="var(--hatch-widget-accent, #2a6ad4)" stroke-width="1.5"/><text x="${tx}" y="8" font-size="7.5" text-anchor="middle" fill="var(--hatch-widget-accent, #2a6ad4)">今日${today.distance}</text>`;
+  }
+  for (const [d, list] of byDist) {
+    list.forEach((p, i) => {
+      const cx = xs(d), cy = BASE - 4 - (i % 3) * 8;
+      const col = gradeColor(p.grade);
+      const fill = (typeof p.finish === "number" && p.finish <= 3) ? col : "none";
+      const title = `${esc(p.date || "")} ${esc(p.race_name || "")}${p.grade ? "（" + esc(p.grade) + "）" : ""} ${d}m${typeof p.finish === "number" ? " " + p.finish + "着" : ""}`;
+      if (String(p.surface || "").startsWith("ダ")) {
+        s += `<rect x="${cx - 3}" y="${cy - 3}" width="6" height="6" fill="${fill}" stroke="${col}" stroke-width="1.4"><title>${title}</title></rect>`;
+      } else {
+        s += `<circle cx="${cx}" cy="${cy}" r="3.2" fill="${fill}" stroke="${col}" stroke-width="1.4"><title>${title}</title></circle>`;
+      }
+    });
+  }
+  return s + "</svg>";
 }
 
 /* ========= 読み込み ========= */
@@ -254,6 +310,7 @@ function persistIngest(obj, filename) {
   if (Array.isArray(obj.plans)) { idbPut("files", "plans", obj); return; }
   if (obj.race && Array.isArray(obj.entries)) { idbPut("files", "race:" + raceIdOf(obj), obj); return; }
   if (obj.pool && obj.race_id) { const key = (filename || obj.race_id).replace(/\.json$/i, ""); idbPut("files", "pred:" + key, obj); return; }
+  if (obj.horse_name && Array.isArray(obj.runs)) { idbPut("files", "hist:" + obj.horse_name, obj); return; }
   if (obj.race_id && (obj.memos || obj.bets)) { idbPut("files", "rec:" + obj.race_id, obj); }
 }
 async function restoreStoredFiles() {
@@ -300,6 +357,8 @@ function ingest(obj, filename) {
     state.predictions.get(obj.race_id).set(key, obj);
     if (!state.predSel.has(obj.race_id)) state.predSel.set(obj.race_id, key);
     else if (predLabel(obj.race_id, key) === "標準" && !state.predTouched.has(obj.race_id)) state.predSel.set(obj.race_id, key);
+  } else if (obj.horse_name && Array.isArray(obj.runs)) {
+    state.histories.set(obj.horse_name, obj);
   } else if (obj.race_id && (obj.memos || obj.bets)) {
     state.records.set(obj.race_id, obj);
   }
@@ -350,7 +409,7 @@ async function loadFromDirHandle(handle, requestPerm) {
       const f = await fh.getFile();
       ingest(JSON.parse(await f.text()), "plans.json");
     } catch (e) { /* plans.json が無ければなし */ }
-    for (const sub of ["races", "predictions", "records"]) {
+    for (const sub of ["races", "predictions", "records", "histories"]) {
       const files = await readDir(handle, sub);
       for (const { name, text } of files) { try { ingest(JSON.parse(text), name); } catch (e) { /* 飛ばす */ } }
     }
@@ -460,6 +519,15 @@ async function savePrediction(key) {
 // その馬の全ての走りを集める：各レースJSONの entries（当該レースの結果）と past_races の両方から。
 function collectRuns(horseName, beforeDate) {
   const runs = new Map(); // key: date|venue|race_name
+  // 馬ごとの通算履歴（histories/）があれば土台にする。レースファイル側は grade の補完などに使う
+  const hist = state.histories.get(horseName);
+  if (hist) {
+    for (const p of hist.runs || []) {
+      if (beforeDate && p.date >= beforeDate) continue;
+      const key = `${p.date}|${p.venue}|${p.race_name}`;
+      if (!runs.has(key)) runs.set(key, p);
+    }
+  }
   for (const [rkey, r] of state.races) {
     for (const e of r.entries || []) {
       for (const p of e.past_races || []) {
@@ -837,7 +905,7 @@ function entryComputed(race, e) {
   const sameCond = bestOn(runs, p => p.venue === race.race.venue && p.surface === race.race.surface && p.distance === race.race.distance);
   const distBest = sameCond ? null : bestOn(runs, p => p.surface === race.race.surface && p.distance === race.race.distance);
   const nl = narrowLosses(runs);
-  return { runs, sameCond, distBest, narrowCount: nl.length, recent: recentStats(e), trend: trendOf(runs) };
+  return { runs, sameCond, distBest, narrowCount: nl.length, recent: recentStats(e), trend: trendOf(runs, race.race.surface, race.race.distance) };
 }
 function sortEntries(race, entries) {
   if (!state.entrySort.length) return entries;
@@ -849,7 +917,7 @@ function sortEntries(race, entries) {
       case "rating": return (e.rating === null || e.rating === undefined) ? 1e9 : -e.rating;
       case "top3": return -c.recent.top3;
       case "top5": return -c.recent.top5;
-      case "trend": return c.trend ? -c.trend.delta : 1e9;
+      case "trend": return (c.trend && c.trend.delta !== null) ? c.trend.delta : 1e9;
       case "finish": return (e.result && e.result.finish) ?? 999;
       case "time": { const s = e.result ? timeToSec(e.result.time) : null; return s === null ? 1e9 : s; }
       case "best": { const b = c.sameCond || c.distBest; return b ? b.sec : 1e9; }
@@ -865,28 +933,34 @@ function sortEntries(race, entries) {
 function buildMatchups(r) {
   const names = new Set((r.entries || []).map(e => e.horse_name));
   const byKey = new Map();
-  const add = (date, venue, raceName, surface, distance, grade, horse, finish, margin) => {
+  const add = (date, venue, raceName, surface, distance, grade, horse, finish, margin, going, weather) => {
     if (!names.has(horse) || finish === null || finish === undefined || !date) return;
     const key = `${date}|${venue}|${raceName}`;
-    if (!byKey.has(key)) byKey.set(key, { date, venue, race_name: raceName, surface, distance, grade, parts: new Map() });
+    if (!byKey.has(key)) byKey.set(key, { date, venue, race_name: raceName, surface, distance, grade, going: going || null, weather: weather || null, parts: new Map() });
     const m = byKey.get(key);
+    if (!m.going && going) m.going = going;
+    if (!m.weather && weather) m.weather = weather;
     const mg = margin === null || margin === undefined || margin === "" ? null : parseFloat(margin);
     if (!m.parts.has(horse)) m.parts.set(horse, { finish, margin: Number.isFinite(mg) ? mg : null });
   };
   for (const e of r.entries || []) {
-    for (const p of e.past_races || []) add(p.date, p.venue, p.race_name, p.surface, p.distance, p.grade, e.horse_name, p.finish, p.margin);
+    for (const p of e.past_races || []) add(p.date, p.venue, p.race_name, p.surface, p.distance, p.grade, e.horse_name, p.finish, p.margin, p.going, null);
   }
   for (const other of state.races.values()) {
     if (other === r || !(other.race.date < r.race.date)) continue;
     for (const e of other.entries || []) {
-      if (e.result && e.result.finish) add(other.race.date, other.race.venue, other.race.race_name, other.race.surface, other.race.distance, other.race.grade, e.horse_name, e.result.finish, e.result.margin);
+      if (e.result && e.result.finish) add(other.race.date, other.race.venue, other.race.race_name, other.race.surface, other.race.distance, other.race.grade, e.horse_name, e.result.finish, e.result.margin, other.race.going, other.race.weather);
     }
   }
   /* 同じレースが馬ごとに違う名前で記録されている場合（例：産経賞オールカマー／オールカマー）を1つにまとめる */
   const groups = [];
   for (const m of byKey.values()) {
     const g = groups.find(v => v.date === m.date && v.venue === m.venue && (v.race_name.includes(m.race_name) || m.race_name.includes(v.race_name)));
-    if (g) { for (const [n, f] of m.parts) if (!g.parts.has(n)) g.parts.set(n, f); }
+    if (g) {
+      for (const [n, f] of m.parts) if (!g.parts.has(n)) g.parts.set(n, f);
+      if (!g.going && m.going) g.going = m.going;
+      if (!g.weather && m.weather) g.weather = m.weather;
+    }
     else groups.push(m);
   }
   return groups.filter(m => m.parts.size >= 2)
@@ -939,7 +1013,7 @@ function matchupPaneHtml(r, matchups) {
   </tbody></table></div>`;
   const rows = matchups.map(m => `<tr>
     <td>${esc(m.date)}</td>
-    <td>${esc(m.venue)}${turnIcon(m.venue)} ${esc(m.race_name)}${m.grade ? "（" + esc(m.grade) + "）" : ""}<div class="muted small">${esc(m.surface || "")}${esc(m.distance || "")}m</div></td>
+    <td>${esc(m.venue)}${turnIcon(m.venue)} ${esc(m.race_name)}${m.grade ? "（" + esc(m.grade) + "）" : ""}${(m.weather || m.going) ? ` <span class="muted small">${m.weather ? "天気 " + esc(m.weather) : ""}${m.weather && m.going ? "・" : ""}${m.going ? "馬場 " + esc(m.going) : ""}</span>` : ""}<div class="muted small">${esc(m.surface || "")}${esc(m.distance || "")}m</div></td>
     <td>${m.list.map((v, i) => {
       let gap = "";
       if (i && v.margin !== null && m.list[i - 1].margin !== null) {
@@ -950,11 +1024,39 @@ function matchupPaneHtml(r, matchups) {
     }).join("")}</td>
   </tr>`).join("");
   return `<div class="card"><h3 style="margin-top:0">直接対決（過去走）</h3>
-  <div class="muted small" style="margin-bottom:4px">出走馬どうしが過去に同じレースで走った記録です。各馬の近5走と、データベースにあるレースファイルから拾っています。そのレースに出ていた全馬ではなく、このレースの出走馬の中で記録が残っている馬だけが対象です。</div>
+  <div class="muted small" style="margin-bottom:4px">出走馬どうしが過去に同じレースで走った記録です。各馬の近5走と、データベースにあるレースファイルから拾っています。そのレースに出ていた全馬ではなく、このレースの出走馬の中で記録が残っている馬だけが対象です。<strong>読み込んでいないレースファイル分は出ません</strong>（現在 ${state.races.size} 件のレースファイルを読み込み中）。古いレースの対決が見つからないときは、ファイルの読み込み不足を疑ってください。</div>
+  <div style="margin:6px 0"><button id="btnLoadMatchupRaces">対決の一覧にあるレースを全部読み込む</button> <span id="loadMatchupStatus" class="muted small"></span></div>
   ${rankHtml}
   <h3>対決の一覧</h3>
   <div class="muted small" style="margin-bottom:4px">秒差は、1つ前にいる馬との差です（それぞれの勝ち馬との着差の差から計算）。0.0〜0.1秒がハナ・クビ差の目安です。</div>
   <div class="scroll"><table><thead><tr><th>日付</th><th>レース</th><th>着順（先着した順）</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+
+/* 対決の一覧にあるレースのファイルを、連携フォルダの races/ から一括で読み込む（フォルダ連携がある環境のみ） */
+async function loadMatchupRaces(matchups) {
+  const st = document.getElementById("loadMatchupStatus");
+  if (!state.dirHandle) {
+    if (st) st.textContent = "フォルダ連携がある環境（PC）でのみ使えます。iPhoneでは「JSONを選ぶ」から races フォルダのファイルをまとめて選んでください。";
+    return;
+  }
+  if (st) st.textContent = "読み込み中…";
+  let perm = await state.dirHandle.queryPermission({ mode: "read" });
+  if (perm !== "granted") perm = await state.dirHandle.requestPermission({ mode: "read" });
+  if (perm !== "granted") { if (st) st.textContent = "フォルダの許可がありません。"; return; }
+  const files = await readDir(state.dirHandle, "races");
+  const matchesFile = (m, x) => m.date === x.date && m.venue === x.venue && (m.race_name === x.race_name || m.race_name.includes(x.race_name) || x.race_name.includes(m.race_name));
+  let added = 0;
+  for (const { name, text } of files) {
+    let obj; try { obj = JSON.parse(text); } catch (e) { continue; }
+    const x = obj.race; if (!x) continue;
+    if (!matchups.some(m => matchesFile(m, x))) continue;
+    if (!state.races.has(raceIdOf(obj))) added++;
+    ingest(obj, name);
+  }
+  const stillMissing = matchups.filter(m => ![...state.races.values()].some(o => matchesFile(m, o.race))).length;
+  renderRaceList();
+  renderRace();
+  document.getElementById("loadStatus").textContent = `対決のレースを読み込みました：新規 ${added} 件（レースファイル合計 ${state.races.size} 件）${stillMissing ? `。ファイル自体がないレースが ${stillMissing} 件あります` : ""}`;
 }
 
 function renderRace() {
@@ -982,9 +1084,9 @@ function renderRace() {
   </div>`;
   html += pane("entries", `<div class="card">
     <h3 style="margin-top:0">出走馬（クリックで詳細）</h3>
-    <div class="muted small" style="margin-bottom:4px">斤量の（）内は前走との差です。「3着内」「入賞」は近5走の回数です。入賞は5着以内。レーティングはJRA公式の値が入っている馬だけ表示されます。ピークは着差の推移（直近3走とその前3走の平均着差の差、+が改善）で、下降カットの正式判定とは別物です。ベストタイムは、同競馬場・同距離の最速があればそれ、なければ同距離（他競馬場）の最速です。競馬場名の横の ↺ は左回り、↻ は右回りのコースです。列名を押すと並べ替え、続けて別の列を押すと組み合わせ（優先順に小さい数字）になります。もう一度押すと逆順、さらにもう一度で解除です。 <button id="btnClearEntrySort">ソート解除</button></div>
+    
     <div class="scroll"><table id="entryTable"><thead><tr>
-      ${th("枠", "")}${th("馬番", "")}${th("馬名", "name")}${th("プール", "pool")}${th("着順", "finish")}${th("タイム", "time")}${th("性齢", "")}${th("斤量", "weight")}<th>騎手</th><th>調教師</th>${th("レーティング", "rating")}${th("前走", "recent")}<th>近5走</th>${th("3着内", "top3")}${th("入賞", "top5")}${th("ピーク", "trend")}${th("ベストタイム", "best")}${th("僅差負け", "narrow")}
+      ${th("枠", "")}${th("馬番", "")}${th("馬名", "name")}${th("プール", "pool")}${th("着順", "finish")}${th("タイム", "time")}${th("性齢", "")}${th("斤量", "weight")}<th>騎手</th><th>調教師</th>${th("レーティング", "rating")}${th("前走", "recent")}<th>近5走</th>${th("3着内", "top3")}${th("入賞", "top5")}${th("ピーク", "trend")}${th("ベストタイム", "best")}<th>距離の経験</th>${th("僅差負け", "narrow")}
     </tr></thead><tbody>
     ${sorted.map(e => `<tr class="clickable ${e.horse_name === state.currentHorse ? "selected" : ""}" data-horse="${esc(e.horse_name)}">
       <td>${e.frame ?? ""}</td><td>${e.number ?? ""}</td>
@@ -998,11 +1100,13 @@ function renderRace() {
       <td>${e._c.recent.starts ? e._c.recent.seq.join("・") : '<span class="muted">―</span>'}</td>
       <td>${e._c.recent.starts ? e._c.recent.top3 + "回" : ""}</td>
       <td>${e._c.recent.starts ? e._c.recent.top5 + "回" : ""}</td>
-      <td>${e._c.trend ? e._c.trend.arrow + ` <span class="muted small">${e._c.trend.delta >= 0 ? "+" : ""}${e._c.trend.delta.toFixed(1)}</span>` : '<span class="muted">―</span>'}</td>
+      <td>${e._c.trend ? (e._c.trend.arrow ? e._c.trend.arrow + ` <span class="muted small">${e._c.trend.delta.toFixed(1)}（${e._c.trend.used}走${e._c.trend.dropped ? "・除" + e._c.trend.dropped : ""}）</span>` : `<span class="muted">―</span> <span class="tag warn">材料不足${e._c.trend.dropped ? "・除" + e._c.trend.dropped : ""}</span>`) : '<span class="muted">―</span>'}</td>
       <td>${e._c.sameCond ? esc(e._c.sameCond.run.time) + ` <span class="muted small">(${esc(e._c.sameCond.run.date.slice(5))} ${esc(e._c.sameCond.run.going || "")})</span>` : e._c.distBest ? esc(e._c.distBest.run.time) + ` <span class="muted small">(${esc(e._c.distBest.run.venue)}${turnIcon(e._c.distBest.run.venue)} ${esc(e._c.distBest.run.date.slice(5))})</span>` : '<span class="muted">なし</span>'}</td>
+      <td>${distLineSVG(e._c.runs, x)}</td>
       <td>${e._c.narrowCount ? e._c.narrowCount + "回" : ""}</td>
     </tr>`).join("")}
     </tbody></table></div>
+    <div class="muted small" style="margin-top:6px">斤量の（）内は前走との差です。「3着内」「入賞」は近5走の回数です。入賞は5着以内。レーティングはJRA公式の値が入っている馬だけ表示されます。ピークは、今日と同じ馬場・距離でのタイム更新の傾向です（斤量補正1kg＝0.1秒入り。直近の走りがベストから0.2秒以内なら↗、0.5秒以上離れれば↘、その間は→。数字はベストとの差で、小さいほど上向き）。馬場でタイムが歪むため、使うのは良・稍重の走りだけです。ピーク欄の「n走」は使った走数、「除n」は馬場で除いた走数です。**「材料不足」の印がある馬と、除いた走りのある馬は、ピークが実力どおりに出ていない可能性があるので、プールに入れるときは要注意です。**「距離の経験」は、その馬の全ての走りを距離の数直線に置いたものです。印の形は馬場（●芝・■ダート）、色は格（赤＝Ⅰ、橙＝Ⅱ、黄土＝Ⅲ、青灰＝L・OP、灰＝その他）、3着以内は塗りつぶし、4着以下は輪郭のみ。青い縦線が今日の距離です。印に触れるとレース名と着順が出ます。表示される走りの範囲は、読み込んだレースファイルにある分だけです。ベストタイムは、同競馬場・同距離の最速があればそれ、なければ同距離（他競馬場）の最速です。競馬場名の横の ↺ は左回り、↻ は右回りのコースです。列名を押すと並べ替え、続けて別の列を押すと組み合わせ（優先順に小さい数字）になります。もう一度押すと逆順、さらにもう一度で解除です。 <button id="btnClearEntrySort">ソート解除</button></div>
   </div>`);
   html += pane("agg", renderAggregate(r, sorted));
   html += pane("pred", renderPrediction(r));
@@ -1029,6 +1133,8 @@ function renderRace() {
   });
   const clearEntry = document.getElementById("btnClearEntrySort");
   if (clearEntry) clearEntry.addEventListener("click", () => { state.entrySort = []; renderRace(); });
+  const blm = document.getElementById("btnLoadMatchupRaces");
+  if (blm) blm.addEventListener("click", async () => { await loadMatchupRaces(matchups); });
   main.querySelectorAll(".horse-link").forEach(a => a.addEventListener("click", ev => {
     ev.preventDefault();
     ev.stopPropagation();
