@@ -913,6 +913,8 @@ function sortEntries(race, entries) {
     const c = e._c;
     switch (key) {
       case "name": return e.horse_name;
+      case "frame": return (e.frame ?? 99) * 100 + (e.number ?? 99);
+      case "num": return e.number ?? 999;
       case "weight": return e.weight_carried ?? 999;
       case "rating": return (e.rating === null || e.rating === undefined) ? 1e9 : -e.rating;
       case "top3": return -c.recent.top3;
@@ -1059,6 +1061,31 @@ async function loadMatchupRaces(matchups) {
   document.getElementById("loadStatus").textContent = `対決のレースを読み込みました：新規 ${added} 件（レースファイル合計 ${state.races.size} 件）${stillMissing ? `。ファイル自体がないレースが ${stillMissing} 件あります` : ""}`;
 }
 
+/* ========= コメント（厩舎・追い切り・騎手）とネガポジ判定 ========= */
+function commentPaneHtml(r) {
+  const pred = getPred(r);
+  const judg = (pred && pred.comment_judgments) || {};
+  const pm = poolMapOf(r);
+  const vtag = v => v === "posi" ? '<span class="tag">ポジ</span>' : v === "nega" ? '<span class="tag warn">ネガ</span>' : v === "neutral" ? '<span class="tag">中立</span>' : '<span class="muted">―</span>';
+  const rows = (r.entries || []).map(e => ({ e, c: e.comments || {}, j: judg[e.horse_name] || {} }));
+  const anyC = rows.some(({ c }) => c.stable || c.training || c.jockey_after || c.jockey_prev);
+  const anyJ = rows.some(({ j }) => j.verdict);
+  const body = rows.map(({ e, c, j }) => `<tr>
+    <td>${e.number ?? ""}</td>
+    <td><strong>${esc(e.horse_name)}</strong>${pm.has(e.horse_name) ? ` <span class="tag">プール${pm.get(e.horse_name)}位</span>` : ""}</td>
+    <td>${c.stable ? esc(c.stable) : '<span class="muted">―</span>'}</td>
+    <td>${c.training ? esc(c.training) : '<span class="muted">―</span>'}</td>
+    <td>${vtag(j.verdict)}</td>
+    <td>${j.basis ? esc(j.basis) : '<span class="muted">―</span>'}</td>
+    <td>${e.result && e.result.finish ? esc(e.result.finish) + "着" : '<span class="muted">―</span>'}</td>
+    <td>${c.jockey_prev ? esc(c.jockey_prev) : '<span class="muted">―</span>'}</td>
+    <td>${c.jockey_after ? esc(c.jockey_after) : '<span class="muted">―</span>'}</td>
+  </tr>`).join("");
+  return `<div class="card"><h3 style="margin-top:0">コメントとネガポジ判定</h3>
+  <div class="muted small" style="margin-bottom:4px">厩舎コメント・最終追い切り・レース後の騎手コメントは、下準備と結果取り込みのときに集めた事実です。ポジ／ネガの判定と根拠は予測ファイルに置き、レース前に凍結します（結果を見て付け替えません）。着順は振り返り用です。${anyC ? "" : "このレースはコメントがまだ集まっていません（収集は次の下準備から始まります）。"}${anyJ ? "" : "判定はまだ付いていません。"}</div>
+  <div class="scroll"><table><thead><tr><th>馬番</th><th>馬名</th><th>厩舎コメント</th><th>最終追い切り</th><th>判定</th><th>根拠</th><th>着順</th><th>騎手コメント（前走）</th><th>騎手コメント（今日）</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+}
+
 function renderRace() {
   rpStop();
   state.horseDb.active = false;
@@ -1080,13 +1107,13 @@ function renderRace() {
   let html = `<div class="card">
     <h2>${esc(x.race_name)}（${esc(x.grade || "")}）</h2>
     <div class="muted">${esc(x.date)} ${esc(x.venue)}${turnIcon(x.venue)} ${esc(x.race_number)}R ／ ${esc(x.surface)}${esc(x.distance)}m ／ 発走 ${esc(x.post_time || "未定")} ／ ${x.field_size ? x.field_size + "頭" : (r.entries && r.entries.length ? r.entries.length + "頭" : "頭数未定")}${x.going ? " ／ 馬場 " + esc(x.going) : ""}${COURSE_PROFILE[x.venue] ? " ／ 直線 " + COURSE_PROFILE[x.venue].straight + "m" : ""}${hasReplay ? ' <span class="tag">各馬ラップあり</span>' : ""}</div>
-    <div class="tabs" id="raceTabs">${tabBtn("entries", "出走馬")}${tabBtn("agg", "集計")}${tabBtn("pred", "予測")}${tabBtn("rec", "記録")}${matchups.length ? tabBtn("h2h", "直接対決") : ""}${hasReplay ? tabBtn("replay", "再生") : simData ? tabBtn("sim", "展開予想") : ""}<span class="tab-ink" id="tabInk"></span></div>
+    <div class="tabs" id="raceTabs">${tabBtn("entries", "出走馬")}${tabBtn("agg", "集計")}${tabBtn("pred", "予測")}${tabBtn("rec", "記録")}${tabBtn("cmt", "コメント")}${matchups.length ? tabBtn("h2h", "直接対決") : ""}${hasReplay ? tabBtn("replay", "再生") : simData ? tabBtn("sim", "展開予想") : ""}<span class="tab-ink" id="tabInk"></span></div>
   </div>`;
   html += pane("entries", `<div class="card">
     <h3 style="margin-top:0">出走馬（クリックで詳細）</h3>
     
     <div class="scroll"><table id="entryTable"><thead><tr>
-      ${th("枠", "")}${th("馬番", "")}${th("馬名", "name")}${th("プール", "pool")}${th("着順", "finish")}${th("タイム", "time")}${th("性齢", "")}${th("斤量", "weight")}<th>騎手</th><th>調教師</th>${th("レーティング", "rating")}${th("前走", "recent")}<th>近5走</th>${th("3着内", "top3")}${th("入賞", "top5")}${th("ピーク", "trend")}${th("ベストタイム", "best")}<th>距離の経験</th>${th("僅差負け", "narrow")}
+      ${th("枠", "frame")}${th("馬番", "num")}${th("馬名", "name")}${th("プール", "pool")}${th("着順", "finish")}${th("タイム", "time")}${th("性齢", "")}${th("斤量", "weight")}<th>騎手</th><th>調教師</th>${th("レーティング", "rating")}${th("前走", "recent")}<th>近5走</th>${th("3着内", "top3")}${th("入賞", "top5")}${th("ピーク", "trend")}${th("ベストタイム", "best")}<th>距離の経験</th>${th("僅差負け", "narrow")}
     </tr></thead><tbody>
     ${sorted.map(e => `<tr class="clickable ${e.horse_name === state.currentHorse ? "selected" : ""}" data-horse="${esc(e.horse_name)}">
       <td>${e.frame ?? ""}</td><td>${e.number ?? ""}</td>
@@ -1111,6 +1138,7 @@ function renderRace() {
   html += pane("agg", renderAggregate(r, sorted));
   html += pane("pred", renderPrediction(r));
   html += pane("rec", renderRecords(r));
+  html += pane("cmt", commentPaneHtml(r));
   if (matchups.length) html += pane("h2h", matchupPaneHtml(r, matchups));
   if (hasReplay) html += pane("replay", replayPaneHtml(r));
   if (simData) html += pane("sim", replayPaneHtml(r, simData));
