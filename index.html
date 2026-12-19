@@ -23,7 +23,7 @@
   .race-item { padding:8px; border:1px solid var(--line); border-radius:6px; margin-bottom:6px; cursor:pointer; background:var(--card); }
   .race-item.active { border-color:var(--accent); background:var(--accent-bg); }
   .race-item .d { color:var(--muted); font-size:12px; }
-  table { border-collapse:collapse; width:100%; font-size:13px; }
+  table { border-collapse:collapse; width:100%; font-size:calc(13px * var(--zoom,1)); }
   th, td { border-bottom:1px solid var(--line); padding:5px 6px; text-align:left; white-space:nowrap; }
   th { color:var(--muted); font-weight:600; cursor:pointer; user-select:none; }
   th:hover { color:var(--text); }
@@ -35,6 +35,27 @@
   .tag { display:inline-block; padding:1px 7px; border-radius:10px; background:var(--accent-bg); color:var(--accent); font-size:12px; margin-right:4px; }
   .tag.warn { background:#fdf0e9; color:var(--warn); }
   .poolchip { display:inline-block; min-width:20px; text-align:center; padding:1px 5px; border-radius:10px; background:#fdf6d8; border:1px solid #c9a227; color:#7a5c00; font-weight:700; font-size:12px; }
+  tr.inpool { background:#fffbe8; }
+  tr.inpool:hover { background:#fdf6d8; }
+  .poolcell { white-space:nowrap; }
+  .poolcell button { padding:1px 6px; font-size:12px; line-height:1.4; }
+  .poolbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:6px 0; padding:6px 8px; background:#fffbe8; border:1px solid #e3cf7a; border-radius:8px; }
+  /* 加点・減点タグ（ワンタップ記録。自由入力は補助） */
+  .factorcell { white-space:normal; min-width:230px; max-width:300px; }
+  .factortags { display:flex; flex-wrap:wrap; gap:3px; margin-bottom:4px; }
+  .factortags button { padding:2px 7px; font-size:12px; line-height:1.5; border-radius:10px; }
+  .factortags button.plus { color:#14632e; border-color:#9fc7a8; background:#f2f9f3; }
+  .factortags button.minus { color:#9a3412; border-color:#e0aa92; background:#fdf4ef; }
+  .factortags button.on.plus { background:#14632e; color:#fff; border-color:#14632e; font-weight:700; }
+  .factortags button.on.minus { background:#9a3412; color:#fff; border-color:#9a3412; font-weight:700; }
+  .factorfree { display:flex; gap:3px; }
+  .factorfree input { flex:1; min-width:0; padding:3px 6px; font-size:12px; }
+  .factorfree button { padding:2px 7px; font-size:12px; white-space:nowrap; }
+  .factorchips { display:flex; flex-wrap:wrap; gap:3px; }
+  .fchip { display:inline-flex; gap:3px; align-items:center; padding:1px 4px 1px 7px; border-radius:10px; font-size:12px; font-weight:600; }
+  .fchip.plus { background:#e3f2e5; color:#14632e; border:1px solid #9fc7a8; }
+  .fchip.minus { background:#fdeadd; color:#9a3412; border:1px solid #e0aa92; }
+  .fchip button { border:none; background:none; padding:0 2px; font-size:12px; line-height:1; color:inherit; cursor:pointer; }
   .scroll { overflow-x:auto; }
   textarea { width:100%; font:inherit; padding:8px; border:1px solid var(--line); border-radius:6px; min-height:64px; }
   input[type="text"], input[type="number"] { font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; }
@@ -61,12 +82,43 @@
   .rp-row { display:flex; gap:6px; align-items:center; padding:3px 0; border-bottom:1px solid var(--line); font-size:12px; }
   .chip { display:inline-flex; width:20px; height:20px; border-radius:50%; align-items:center; justify-content:center; font-size:11px; border:1px solid #999; flex:none; font-weight:700; }
   .race-link { color:var(--accent); font-weight:600; }
+  /* オッズ列は通常色（色分けは過去走の結果側で行い、混ざらないようにする） */
+  .odds-win, .odds-place { font-weight:600; }
+  /* 近5走の詳細（どのレースに出ていたか一目で追える形）。
+     色分けは過去走の結果：1着（単勝的中）=赤、2・3着（複勝圏）=橙、それ以外は通常色 */
+  .past5 { display:flex; flex-direction:column; gap:3px; min-width:190px; white-space:normal; }
+  .past5 .pr { display:flex; gap:5px; align-items:baseline; border-bottom:1px dotted var(--line); padding:2px 4px; border-radius:4px; }
+  .past5 .pr:last-child { border-bottom:none; }
+  .past5 .pr.win { background:#fde8e8; box-shadow:inset 3px 0 0 #b3261e; }
+  .past5 .pr.place { background:#fdeedd; box-shadow:inset 3px 0 0 #d35400; }
+  .past5 .fin { font-weight:800; min-width:2.2em; text-align:right; }
+  .past5 .fin.f1 { color:#b3261e; }
+  .past5 .fin.f23 { color:#d35400; }
+  .past5 .rn { font-weight:600; }
+  .past5 .pr.win .rn { color:#b3261e; }
+  .past5 .pr.place .rn { color:#a04000; }
+  .past5 .meta { color:var(--muted); font-size:.92em; }
+  .mref { display:inline-block; padding:0 5px; border-radius:8px; font-size:.88em; font-weight:700; }
+  .mref.win { background:#fff; color:#b3261e; border:1px solid #e5a3a0; }
+  .mref.place { background:#fff; color:#a04000; border:1px solid #e8b07d; }
+  /* 余力の参考表示（着順の赤・橙、格バッジとは別系統） */
+  .yref { display:inline-block; padding:0 5px; border-radius:8px; font-size:.88em; font-weight:700; }
+  .yref.reserve { background:#e6f4f1; color:#0b5f56; border:1px solid #7fb8ae; }
+  .yref.stamina { background:#eee9f7; color:#4b3480; border:1px solid #a894cf; }
+  /* 格バッジ（1着赤・2,3着橙の行色とは別系統の金・銀・銅・灰で、格だけを示す） */
+  .gbadge { display:inline-block; padding:0 5px; margin-right:4px; border-radius:3px; font-size:.85em; font-weight:800; line-height:1.5; vertical-align:1px; }
+  .gbadge.g1 { background:#c9a227; color:#fff8dc; border:1px solid #9a7b14; }
+  .gbadge.g2 { background:#c0c6cc; color:#333a40; border:1px solid #8d959d; }
+  .gbadge.g3 { background:#b87333; color:#fff3e8; border:1px solid #8c5524; }
+  .gbadge.lop { background:#e8ebee; color:#5a6570; border:1px solid #b6bec6; }
+  .zoomctl { display:inline-flex; gap:2px; align-items:center; }
+  .zoomctl button { padding:4px 9px; }
   /* ===== レスポンシブ試作：画面幅に合わせた見た目 ===== */
   /* タブレット（iPad縦など） */
   @media (max-width: 1024px) {
     main { padding:10px 12px; gap:10px; }
     .col-list { width:208px; }
-    table { font-size:12.5px; }
+    table { font-size:calc(12.5px * var(--zoom,1)); }
     th, td { padding:4px 5px; }
   }
   /* スマートフォン（iPhoneなど） */
@@ -80,7 +132,7 @@
     .race-item { margin-bottom:6px; }
     .col-main { width:100%; min-width:0; }
     .card { padding:10px; margin-bottom:8px; }
-    table { font-size:12px; }
+    table { font-size:calc(12px * var(--zoom,1)); }
     th, td { padding:4px; }
     .tabs { overflow-x:auto; -webkit-overflow-scrolling:touch; }
     .tabs button { padding:8px 10px; white-space:nowrap; }
@@ -104,6 +156,7 @@
   <button id="btnNavBack" disabled>← 戻る</button>
   <button id="btnNavFwd" disabled>進む →</button>
   <button id="btnHorseDb">馬データ</button>
+  <span class="zoomctl" title="表の文字の拡大・縮小"><button id="btnZoomOut">－</button><button id="btnZoomReset">文字</button><button id="btnZoomIn">＋</button></span>
   <label class="hdr-opt" style="display:inline-block">
     <span class="btnlike">JSONを選ぶ</span>
     <input id="fileInput" type="file" accept=".json" multiple style="display:none">
@@ -396,6 +449,22 @@ function setChrome(hidden) {
   if (b) b.textContent = hidden ? "☰ メニューを開く" : "☰ 隠す";
 }
 document.getElementById("btnChrome").addEventListener("click", () => setChrome(!state.chromeHidden));
+/* 表の文字の拡大・縮小（端末内に保存して次回も復元） */
+(function initZoom() {
+  let z = parseFloat(localStorage.getItem("keibaDashZoom") || "1");
+  if (!Number.isFinite(z)) z = 1;
+  const apply = () => {
+    z = Math.min(1.8, Math.max(0.7, Math.round(z * 10) / 10));
+    document.documentElement.style.setProperty("--zoom", z);
+    localStorage.setItem("keibaDashZoom", String(z));
+    const r = document.getElementById("btnZoomReset");
+    if (r) r.textContent = "文字" + Math.round(z * 100) + "%";
+  };
+  document.getElementById("btnZoomIn").addEventListener("click", () => { z += 0.1; apply(); });
+  document.getElementById("btnZoomOut").addEventListener("click", () => { z -= 0.1; apply(); });
+  document.getElementById("btnZoomReset").addEventListener("click", () => { z = 1; apply(); });
+  apply();
+})();
 document.getElementById("btnClearStore").addEventListener("click", () => { if (confirm("端末内に保存されたデータ（レース・予測・記録）を消しますか？")) clearStoredFiles(); });
 document.getElementById("btnHorseDb").addEventListener("click", () => enterHorseDb());
 document.getElementById("btnNavBack").addEventListener("click", () => navGo(-1));
@@ -502,6 +571,156 @@ function poolMapOf(r) {
   const m = new Map();
   ((p && p.pool) || []).forEach((v, i) => m.set(v.horse_name, v.rank ?? i + 1));
   return m;
+}
+/* 出走馬テーブルから直接プールを出し入れするための補助。
+   予測ファイルがなければ手動の空予測を作る（予測タブの作成ボタンと同じ形）。 */
+function ensurePred(r) {
+  let p = getPred(r);
+  if (p) { p.pool = p.pool || []; p.factors = p.factors || []; return p; }
+  const id = raceIdOf(r);
+  if (!state.predictions.has(id)) state.predictions.set(id, new Map());
+  const raceName = (r.race || {}).race_name || "";
+  const key = raceName ? `${id}_${raceName}` : id;
+  p = { race_id: id, race_name: raceName, model: "手動（ダッシュボードで作成）", generated_at: new Date().toISOString(), pool: [], pace: null, notes: [], ana_candidates: [], factors: [] };
+  state.predictions.get(id).set(key, p);
+  state.predSel.set(id, key);
+  return p;
+}
+/* 加点・減点要素：ワンタップのタグ選択が主で、自由入力は補助。
+   予測データの factors: [{horse, kind:"plus"|"minus", text, at}] に持つ。 */
+const FACTOR_TAGS = {
+  plus: ["同条件実績", "斤量減", "末脚温存", "持久力", "前寄り位置", "格上位", "距離適性", "枠有利", "展開向き", "状態良"],
+  minus: ["休養明け", "斤量増", "後方からの上がり", "距離未経験", "下降", "枠不利", "展開不向き", "状態不安"],
+};
+function factorsOf(r, horseName) {
+  const p = getPred(r);
+  return ((p && p.factors) || []).filter(f => f.horse === horseName);
+}
+function factorChipsHtml(r, horseName, deletable) {
+  const fs = factorsOf(r, horseName);
+  if (!fs.length) return '<span class="muted small">―</span>';
+  return `<span class="factorchips">${fs.map(f => `<span class="fchip ${f.kind === "minus" ? "minus" : "plus"}">${f.kind === "minus" ? "－" : "＋"}${esc(f.text)}${deletable ? `<button class="factor-del" data-name="${esc(horseName)}" data-kind="${esc(f.kind)}" data-text="${esc(f.text)}" title="この要素を消す">✕</button>` : ""}</span>`).join("")}</span>`;
+}
+function factorCellHtml(r, e) {
+  const name = esc(e.horse_name);
+  const cur = factorsOf(r, e.horse_name);
+  const has = (kind, text) => cur.some(f => f.kind === kind && f.text === text);
+  const tagBtns = kind => FACTOR_TAGS[kind].map(t =>
+    `<button class="factor-tag ${kind}${has(kind, t) ? " on" : ""}" data-name="${name}" data-kind="${kind}" data-text="${esc(t)}" title="${kind === "plus" ? "加点" : "減点"}タグ（もう一度押すと外れます）">${kind === "plus" ? "＋" : "－"}${esc(t)}</button>`).join("");
+  const free = cur.filter(f => !FACTOR_TAGS[f.kind] || !FACTOR_TAGS[f.kind].includes(f.text));
+  const freeChips = free.length
+    ? `<div class="factorchips" style="margin-bottom:4px">${free.map(f => `<span class="fchip ${f.kind === "minus" ? "minus" : "plus"}">${f.kind === "minus" ? "－" : "＋"}${esc(f.text)}<button class="factor-del" data-name="${name}" data-kind="${esc(f.kind)}" data-text="${esc(f.text)}" title="この要素を消す">✕</button></span>`).join("")}</div>`
+    : "";
+  return `${freeChips}<div class="factortags">${tagBtns("plus")}</div><div class="factortags">${tagBtns("minus")}</div>
+    <div class="factorfree"><input type="text" class="factor-input" data-name="${name}" placeholder="自由入力（補助）" maxlength="40"><button class="factor-add plus" data-name="${name}" data-kind="plus" title="自由入力を加点として記録">＋加点</button><button class="factor-add minus" data-name="${name}" data-kind="minus" title="自由入力を減点として記録">－減点</button></div>`;
+}
+function bindFactors(r) {
+  const addFactor = (p, name, kind, text) => {
+    p.factors = p.factors || [];
+    if (!p.factors.some(f => f.horse === name && f.kind === kind && f.text === text))
+      p.factors.push({ horse: name, kind, text, at: new Date().toISOString() });
+  };
+  const removeFactor = (p, name, kind, text) => {
+    p.factors = (p.factors || []).filter(f => !(f.horse === name && f.kind === kind && f.text === text));
+  };
+  document.querySelectorAll(".factor-tag").forEach(b => b.addEventListener("click", ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const p = ensurePred(r);
+    const { name, kind, text } = b.dataset;
+    if ((p.factors || []).some(f => f.horse === name && f.kind === kind && f.text === text)) removeFactor(p, name, kind, text);
+    else addFactor(p, name, kind, text);
+    renderRace();
+  }));
+  document.querySelectorAll(".factor-del").forEach(b => b.addEventListener("click", ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const p = ensurePred(r);
+    removeFactor(p, b.dataset.name, b.dataset.kind, b.dataset.text);
+    renderRace();
+  }));
+  document.querySelectorAll(".factor-add").forEach(b => b.addEventListener("click", ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const inp = document.querySelector(`.factor-input[data-name="${CSS.escape(b.dataset.name)}"]`);
+    const text = inp ? inp.value.trim() : "";
+    if (!text) { if (inp) inp.focus(); return; }
+    addFactor(ensurePred(r), b.dataset.name, b.dataset.kind, text);
+    renderRace();
+  }));
+  document.querySelectorAll(".factor-input").forEach(inp => {
+    inp.addEventListener("click", ev => ev.stopPropagation());
+    inp.addEventListener("keydown", ev => {
+      ev.stopPropagation();
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      const text = inp.value.trim();
+      if (!text) return;
+      addFactor(ensurePred(r), inp.dataset.name, "plus", text);
+      renderRace();
+    });
+  });
+}
+function poolCellHtml(r, e) {
+  const pm = poolMapOf(r);
+  const name = esc(e.horse_name);
+  if (!pm.has(e.horse_name)) {
+    return `<button class="entry-pool-in" data-name="${name}" title="プールに入れる">＋</button>`;
+  }
+  const rank = pm.get(e.horse_name);
+  return `<span class="poolchip">${rank}</span> <button class="entry-pool-up" data-name="${name}" title="序列を上げる">↑</button><button class="entry-pool-down" data-name="${name}" title="序列を下げる">↓</button><button class="entry-pool-out danger" data-name="${name}" title="プールから外す">✕</button>`;
+}
+function poolBarHtml(r) {
+  const p = getPred(r);
+  const pool = (p && p.pool) || [];
+  const chips = pool.length
+    ? pool.map((v, i) => `<span class="poolchip">${i + 1}</span> ${esc(v.horse_name)}`).join("　")
+    : '<span class="muted small">プールは空です。各馬の「プール」列の＋で入れられます。</span>';
+  return `<div class="poolbar"><strong class="small">プール（${pool.length}頭）</strong><span class="small">${chips}</span><span style="flex:1"></span><button id="btnSavePredFromEntries" class="primary">予測を保存（JSON書き出し）</button><button id="btnCopyPredJson">JSONをコピー</button><span id="entryPoolMsg" class="muted small"></span></div>`;
+}
+function bindEntryPool(r) {
+  const renumber = p => p.pool.forEach((v, i) => v.rank = i + 1);
+  const idxOf = (p, name) => p.pool.findIndex(v => v.horse_name === name);
+  const on = (sel, fn) => document.querySelectorAll(sel).forEach(b => b.addEventListener("click", ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const p = ensurePred(r);
+    fn(p, b.dataset.name);
+    renumber(p);
+    renderRace();
+  }));
+  on(".entry-pool-in", (p, name) => { if (idxOf(p, name) < 0) p.pool.push({ rank: p.pool.length + 1, horse_name: name, note: "" }); });
+  on(".entry-pool-out", (p, name) => { const i = idxOf(p, name); if (i >= 0) p.pool.splice(i, 1); });
+  on(".entry-pool-up", (p, name) => { const i = idxOf(p, name); if (i > 0) [p.pool[i - 1], p.pool[i]] = [p.pool[i], p.pool[i - 1]]; });
+  on(".entry-pool-down", (p, name) => { const i = idxOf(p, name); if (i >= 0 && i < p.pool.length - 1) [p.pool[i + 1], p.pool[i]] = [p.pool[i], p.pool[i + 1]]; });
+  const saveBtn = document.getElementById("btnSavePredFromEntries");
+  if (saveBtn) saveBtn.addEventListener("click", async ev => {
+    ev.stopPropagation();
+    const msg = document.getElementById("entryPoolMsg");
+    try {
+      const p = ensurePred(r);
+      renumber(p);
+      p.factors = p.factors || [];
+      p.edited_at = new Date().toISOString();
+      const direct = await savePrediction(predKeyOf(r));
+      if (msg) msg.textContent = direct ? "predictions フォルダに保存しました。" : "ファイルとしてダウンロードしました。predictions フォルダに入れてください。";
+    } catch (e) { if (msg) msg.textContent = "保存に失敗しました。"; }
+  });
+  const copyBtn = document.getElementById("btnCopyPredJson");
+  if (copyBtn) copyBtn.addEventListener("click", async ev => {
+    ev.stopPropagation();
+    const msg = document.getElementById("entryPoolMsg");
+    const p = ensurePred(r);
+    renumber(p);
+    p.factors = p.factors || [];
+    const text = JSON.stringify(p, null, 2);
+    try {
+      await navigator.clipboard.writeText(text);
+      if (msg) msg.textContent = "予測JSONをコピーしました。";
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); if (msg) msg.textContent = "予測JSONをコピーしました。"; }
+      catch (e2) { if (msg) msg.textContent = "コピーに失敗しました。「予測を保存」を使ってください。"; }
+      ta.remove();
+    }
+  });
 }
 async function savePrediction(key) {
   let p = null;
@@ -907,6 +1126,139 @@ function openRace(key) {
   navPush({ type: "race", id: key });
 }
 
+/* 着差の参考値（物差しではなく参考表示）：
+   実質勝ち級＝2・3着で勝ち馬と0.1秒以内（ハナ・クビ差の目安で、展開次第で勝てた形）。
+   複勝圏相当＝着順を問わず勝ち馬と0.3秒以内（1〜3着は既に複勝圏なので除く。着順が下でも差が小さければ複勝圏に届き得た形）。
+   両方に当てはまる場合は実質勝ち級を優先する。
+   閾値は目安で、ペースや位置取りで意味が変わるため、序列には直接使わない。 */
+function marginRef(p) {
+  const mg = marginNum(p.margin);
+  if (!p.finish || mg === null) return null;
+  if ((p.finish === 2 || p.finish === 3) && mg <= 0.1) return { label: "実質勝ち級", cls: "win" };
+  if (p.finish >= 4 && mg <= 0.3) return { label: "複勝圏相当", cls: "place" };
+  return null;
+}
+/* 余力の参考表示（物差しではなく参考値）：
+   読み込んだレースファイルと照合でき、前半600m（区間ラップ、または公式ハロンタイムの累計が
+   ちょうど600mになる場合）・上がり3F・通過順位がそろう走だけ判定する。推定値は作らない。
+   前半600mはレース全体のペースで、その馬自身の前半ではない点に注意する。
+   末脚温存＝最後の記録コーナーで後半分（通過順位/頭数 > 0.5）にいて、上がりがメンバー内3位以内。
+     後ろで温存して末脚を使えた形で、距離延長や「使えたのに使わなかった」読みの材料になる。
+   持久力＝最後の記録コーナーで上位1/3にいて、上がりがメンバー内上位半分。
+     前で競馬しながら上がりも維持した形で、先行して粘る読みの材料になる。
+   位置と上がり順位の閾値は、馬場・距離で上がりの絶対値が変わるため相対順位でそろえた目安。
+   同じレースの位置・上がりで付ける表示なので、そのレースの着順とは機械的に結びつきやすく、
+   次走の予測力そのものではない。序列には直接使わない。 */
+const reserveCache = new Map();
+function lapCumulative(laps, distance, target) {
+  if (!Array.isArray(laps) || !distance) return null;
+  let pos = 0, sum = 0;
+  for (let i = 0; i < laps.length; i++) {
+    const seg = (i === 0 && distance % 200 === 100) ? 100 : 200;
+    const v = Number(laps[i]);
+    if (!Number.isFinite(v)) return null;
+    pos += seg; sum += v;
+    if (pos === target) return sum;
+    if (pos > target) return null;
+  }
+  return null;
+}
+function reserveInfo(p, horseName) {
+  const key = `${state.races.size}|${horseName || ""}|${p.date}|${p.venue}|${p.race_name}|${p.finish}`;
+  if (reserveCache.has(key)) return reserveCache.get(key);
+  let out = null;
+  const rk = findRaceKeyForRun(p, horseName);
+  const r = rk ? state.races.get(rk) : null;
+  if (r) {
+    const x = r.race;
+    const me = (r.entries || []).find(en => en.horse_name === horseName);
+    const res = me && me.result ? me.result : {};
+    const sec = x.sectional || {};
+    const front600 = Number.isFinite(Number(sec.first_600m)) && sec.first_600m !== null
+      ? Number(sec.first_600m) : lapCumulative(x.lap_times, x.distance, 600);
+    const front1000 = Number.isFinite(Number(sec.first_1000m)) && sec.first_1000m !== null
+      ? Number(sec.first_1000m) : lapCumulative(x.lap_times, x.distance, 1000);
+    const agari = Number(p.agari_3f ?? res.agari_3f);
+    const passing = p.passing || res.passing || "";
+    const parts = parsePassing(passing);
+    const field = x.field_size || (r.entries || []).length || p.field_size || null;
+    const agaris = (r.entries || []).map(en => en.result ? Number(en.result.agari_3f) : NaN)
+      .filter(v => Number.isFinite(v)).sort((a, b) => a - b);
+    const agariRank = Number.isFinite(agari) && agaris.length
+      ? agaris.filter(v => v < agari - 1e-9).length + 1 : null;
+    const pos = parts.length ? parts[parts.length - 1] : null;
+    const posRatio = (pos !== null && field) ? pos / field : null;
+    const labels = [];
+    if (front600 !== null && agariRank !== null && posRatio !== null) {
+      if (posRatio > 0.5 && agariRank <= 3) labels.push({ label: "末脚温存", cls: "reserve" });
+      if (posRatio <= 1 / 3 && agariRank <= Math.ceil(agaris.length / 2)) labels.push({ label: "持久力", cls: "stamina" });
+    }
+    out = {
+      front600, front1000,
+      agari: Number.isFinite(agari) ? agari : null,
+      diff: (front600 !== null && Number.isFinite(agari)) ? agari - front600 : null,
+      agariRank, agariField: agaris.length || null,
+      passing, pos, field, posRatio, labels,
+      judgeable: front600 !== null && agariRank !== null && posRatio !== null,
+    };
+  }
+  reserveCache.set(key, out);
+  return out;
+}
+function reserveHtml(p, horseName) {
+  const y = reserveInfo(p, horseName);
+  if (!y || (y.front600 === null && y.agariRank === null)) return "";
+  const bits = [];
+  if (y.front600 !== null) bits.push(`前600 ${y.front600.toFixed(1)}`);
+  if (y.front1000 !== null && y.front1000 !== undefined) bits.push(`前1000 ${y.front1000.toFixed(1)}`);
+  if (y.diff !== null) bits.push(`上りとの差${y.diff >= 0 ? "+" : ""}${y.diff.toFixed(1)}`);
+  if (y.agariRank !== null) bits.push(`上り${y.agariRank}位`);
+  if (y.passing) bits.push(`通過${esc(y.passing)}`);
+  const badges = y.labels.map(v => `<span class="yref ${v.cls}">${v.label}</span>`).join(" ");
+  return `<br><span class="meta">余力材料：${bits.join("・")}</span>${badges ? " " + badges : ""}`;
+}
+/* オッズ表示：記録済みの最新時点（確定→1時間前→前日）を使う。色分けは過去走の結果側で行うため、こちらは通常色 */
+function latestOdds(e) {
+  const snaps = e.odds_snapshots || [];
+  for (const t of ["final", "one_hour_before", "day_before"]) {
+    const s = snaps.find(v => v.timing === t);
+    if (s && (s.win_odds != null || s.place_odds != null)) return { ...s, timing: t };
+  }
+  return null;
+}
+function oddsCellsHtml(e) {
+  const o = latestOdds(e);
+  if (!o) return '<td><span class="muted">―</span></td><td><span class="muted">―</span></td>';
+  const timing = o.timing === "final" ? "確定" : o.timing === "one_hour_before" ? "1時間前" : "前日";
+  const win = o.win_odds != null ? `<span class="odds-win">${esc(o.win_odds)}</span>${o.popularity ? ` <span class="muted small">(${esc(o.popularity)}人気)</span>` : ""}` : '<span class="muted">―</span>';
+  const place = o.place_odds != null ? `<span class="odds-place">${esc(o.place_odds)}</span>` : '<span class="muted">―</span>';
+  return `<td title="${timing}時点">${win}</td><td title="${timing}時点">${place}</td>`;
+}
+/* 格バッジ：grade欄、なければレース名の括弧（例: セントライト記念(GII)）から補う。
+   GⅠ=金、GⅡ=銀、GⅢ=銅、L・OP=灰。行の赤・橙（着順）とは別に格だけを示す。 */
+function gradeBadge(p) {
+  let g = p.grade || "";
+  if (!g) { const m = /[(（](GI{1,3}|G[123]|JpnI{1,3}|L|OP)[)）]/.exec(p.race_name || ""); if (m) g = m[1]; }
+  const map = { "GI":["GⅠ","g1"], "G1":["GⅠ","g1"], "JpnI":["JpnⅠ","g1"],
+    "GII":["GⅡ","g2"], "G2":["GⅡ","g2"], "JpnII":["JpnⅡ","g2"],
+    "GIII":["GⅢ","g3"], "G3":["GⅢ","g3"], "JpnIII":["JpnⅢ","g3"],
+    "L":["L","lop"], "OP":["OP","lop"] };
+  const v = map[g];
+  return v ? `<span class="gbadge ${v[1]}">${v[0]}</span>` : "";
+}
+/* 近5走の詳細：レース名・着順・着差・人気を一目で追える形。
+   色分けは過去走の結果：1着（単勝的中）=赤、2・3着（複勝圏）=橙、それ以外は通常色 */
+function past5Html(e) {
+  const past = (e.past_races || []).slice(0, 5);
+  if (!past.length) return '<span class="muted">―</span>';
+  return `<div class="past5">${past.map(p => {
+    const ref = marginRef(p);
+    const finCls = p.finish === 1 ? " f1" : (p.finish === 2 || p.finish === 3) ? " f23" : "";
+    const rowCls = p.finish === 1 ? " win" : (p.finish === 2 || p.finish === 3) ? " place" : "";
+    const mg = marginNum(p.margin);
+    return `<div class="pr${rowCls}"><span class="fin${finCls}">${p.finish ?? "―"}着</span><span>${gradeBadge(p)}<span class="rn">${esc(p.race_name || "")}</span> <span class="meta">${esc(p.venue || "")}${esc(p.surface || "")}${esc(p.distance || "")} ${esc((p.date || "").slice(5))}</span><br><span class="meta">${mg !== null && p.finish > 1 ? "着差" + mg.toFixed(1) + "秒" : p.finish === 1 && mg !== null ? Math.abs(mg).toFixed(1) + "秒差で勝ち" : ""}${p.popularity ? " " + esc(p.popularity) + "人気" : ""}${p.agari_3f ? " 上り" + esc(p.agari_3f) : ""}</span>${ref ? ` <span class="mref ${ref.cls}">${ref.label}</span>` : ""}${reserveHtml(p, e.horse_name)}</span></div>`;
+  }).join("")}</div>`;
+}
 function recentStats(e) {
   const past = (e.past_races || []).slice(0, 5);
   const fin = past.map(p => p.finish).filter(f => typeof f === "number");
@@ -945,6 +1297,7 @@ function sortEntries(race, entries) {
       case "best": { const b = c.sameCond || c.distBest; return b ? b.sec : 1e9; }
       case "narrow": return -c.narrowCount;
       case "recent": return e.past_races && e.past_races[0] ? e.past_races[0].finish ?? 99 : 99;
+      case "odds": { const o = latestOdds(e); return o && o.win_odds != null ? o.win_odds : 1e9; }
       case "pool": { const v = poolMapOf(race).get(e.horse_name); return v === undefined ? 999 : v; }
       default: return 0;
     }
@@ -1131,20 +1484,23 @@ function renderRace() {
   </div>`;
   html += pane("entries", `<div class="card">
     <h3 style="margin-top:0">出走馬（クリックで詳細）</h3>
+    ${poolBarHtml(r)}
     
     <div class="scroll"><table id="entryTable"><thead><tr>
-      ${th("枠", "frame")}${th("馬番", "num")}${th("馬名", "name")}${th("プール", "pool")}${th("着順", "finish")}${th("タイム", "time")}${th("性齢", "")}${th("斤量", "weight")}${th("馬体重", "horseweight")}${th("斤量/馬体重", "weightratio")}<th>騎手</th><th>調教師</th>${th("レーティング", "rating")}${th("前走", "recent")}<th>近5走</th>${th("3着内", "top3")}${th("入賞", "top5")}${th("ピーク", "trend")}${th("ベストタイム", "best")}<th>距離の経験</th>${th("僅差負け", "narrow")}
+      ${th("枠", "frame")}${th("馬番", "num")}${th("馬名", "name")}${th("プール", "pool")}<th>加点・減点</th>${th("単勝", "odds")}<th>複勝</th>${th("着順", "finish")}${th("タイム", "time")}${th("性齢", "")}${th("斤量", "weight")}${th("馬体重", "horseweight")}${th("斤量/馬体重", "weightratio")}<th>騎手</th><th>調教師</th>${th("レーティング", "rating")}${th("前走", "recent")}<th>近5走（レース・着順・着差・人気）</th>${th("3着内", "top3")}${th("入賞", "top5")}${th("ピーク", "trend")}${th("ベストタイム", "best")}<th>距離の経験</th>${th("僅差負け", "narrow")}
     </tr></thead><tbody>
-    ${sorted.map(e => `<tr class="clickable ${e.horse_name === state.currentHorse ? "selected" : ""}" data-horse="${esc(e.horse_name)}">
+    ${sorted.map(e => `<tr class="clickable ${e.horse_name === state.currentHorse ? "selected" : ""} ${poolMapOf(r).has(e.horse_name) ? "inpool" : ""}" data-horse="${esc(e.horse_name)}">
       <td>${e.frame ?? ""}</td><td>${e.number ?? ""}</td>
       <td><a href="#" class="race-link horse-link" data-horse="${esc(e.horse_name)}"><strong>${esc(e.horse_name)}</strong></a>${e.note ? ' <span class="tag warn">注</span>' : ""}</td>
-      <td>${poolMapOf(r).has(e.horse_name) ? `<span class="poolchip">${poolMapOf(r).get(e.horse_name)}</span>` : '<span class="muted">―</span>'}</td>
+      <td class="poolcell">${poolCellHtml(r, e)}</td>
+      <td class="factorcell">${factorCellHtml(r, e)}</td>
+      ${oddsCellsHtml(e)}
       <td>${e.result && e.result.finish ? esc(e.result.finish) + "着" : ""}</td>
       <td>${e.result && e.result.time ? esc(e.result.time) : ""}</td>
       <td>${esc(e.sex_age || "")}</td><td>${e.weight_carried ?? ""}${(() => { const pw = e.past_races && e.past_races[0] ? e.past_races[0].weight_carried : null; if (e.weight_carried == null || pw == null) return ""; const d = Math.round((e.weight_carried - pw) * 10) / 10; const s = d > 0 ? "+" + d : d < 0 ? "" + d : "±0"; return ` <span class="muted small">(${s})</span>`; })()}</td><td>${(() => { const hw = e.horse_weight ?? e.horse_weight_training; if (hw == null) return '<span class="muted">―</span>'; const d = e.horse_weight != null ? e.horse_weight_diff : e.horse_weight_training_diff; const ds = d == null ? "" : ` <span class="muted small">(${d > 0 ? "+" + d : d})</span>`; const mark = e.horse_weight == null ? ' <span class="muted small">調教後</span>' : ""; return hw + ds + mark; })()}</td><td>${(() => { const hw = e.horse_weight ?? e.horse_weight_training; return (e.weight_carried != null && hw) ? (e.weight_carried / hw * 100).toFixed(2) + "%" : '<span class="muted">―</span>'; })()}</td><td>${esc(e.jockey || "")}</td><td>${esc(e.trainer || "")}</td>
       <td>${(e.rating === null || e.rating === undefined) ? '<span class="muted">―</span>' : esc(e.rating)}</td>
       <td>${e.past_races && e.past_races[0] ? esc(e.past_races[0].finish ?? "") + "着" : ""}</td>
-      <td>${e._c.recent.starts ? e._c.recent.seq.join("・") : '<span class="muted">―</span>'}</td>
+      <td>${past5Html(e)}</td>
       <td>${e._c.recent.starts ? e._c.recent.top3 + "回" : ""}</td>
       <td>${e._c.recent.starts ? e._c.recent.top5 + "回" : ""}</td>
       <td>${e._c.trend ? (e._c.trend.arrow ? e._c.trend.arrow + ` <span class="muted small">${e._c.trend.delta.toFixed(1)}（${e._c.trend.used}走${e._c.trend.dropped ? "・除" + e._c.trend.dropped : ""}）</span>` : `<span class="muted">―</span> <span class="tag warn">材料不足${e._c.trend.dropped ? "・除" + e._c.trend.dropped : ""}</span>`) : '<span class="muted">―</span>'}</td>
@@ -1153,7 +1509,7 @@ function renderRace() {
       <td>${e._c.narrowCount ? e._c.narrowCount + "回" : ""}</td>
     </tr>`).join("")}
     </tbody></table></div>
-    <div class="muted small" style="margin-top:6px">斤量の（）内は前走との差です。馬体重の（）内は前走との増減で、「調教後」は当日発表前の調教後馬体重です。「斤量/馬体重」は斤量を馬体重で割った割合で、大きいほど馬体重に対して重い斤量を背負っています。「3着内」「入賞」は近5走の回数です。入賞は5着以内。レーティングはJRA公式の値が入っている馬だけ表示されます。ピークは、今日と同じ馬場・距離でのタイム更新の傾向です（斤量補正1kg＝0.1秒入り。直近の走りがベストから0.2秒以内なら↗、0.5秒以上離れれば↘、その間は→。数字はベストとの差で、小さいほど上向き）。馬場でタイムが歪むため、使うのは良・稍重の走りだけです。ピーク欄の「n走」は使った走数、「除n」は馬場で除いた走数です。**「材料不足」の印がある馬と、除いた走りのある馬は、ピークが実力どおりに出ていない可能性があるので、プールに入れるときは要注意です。**「距離の経験」は、その馬の全ての走りを距離の数直線に置いたものです。印の形は馬場（●芝・■ダート）、色は格（赤＝Ⅰ、橙＝Ⅱ、黄土＝Ⅲ、青灰＝L・OP、灰＝その他）、3着以内は塗りつぶし、4着以下は輪郭のみ。青い縦線が今日の距離です。印に触れるとレース名と着順が出ます。表示される走りの範囲は、読み込んだレースファイルにある分だけです。ベストタイムは、同競馬場・同距離の最速があればそれ、なければ同距離（他競馬場）の最速です。競馬場名の横の ↺ は左回り、↻ は右回りのコースです。列名を押すと並べ替え、続けて別の列を押すと組み合わせ（優先順に小さい数字）になります。もう一度押すと逆順、さらにもう一度で解除です。 <button id="btnClearEntrySort">ソート解除</button></div>
+    <div class="muted small" style="margin-top:6px">近5走の色分けは過去走の結果で、1着（単勝的中）は赤、2・3着（複勝圏）は橙、それ以外は通常色です。レース名の前のバッジは格で、GⅠは金、GⅡは銀、GⅢは銅、L・OPは灰です（着順の色とは別に格だけを示します）。単勝・複勝のオッズ列は通常色で、記録済みの最新時点（確定→発走1時間前→前日の順。複勝オッズが記録されていないレースは「―」）を表示します。近5走の「実質勝ち級」は2・3着で勝ち馬と0.1秒以内、「複勝圏相当」は着順を問わず（1〜3着を除く）勝ち馬と0.3秒以内という着差の参考表示で、両方に当てはまる場合は実質勝ち級を優先し、閾値は目安です。ペースや位置取りで意味が変わるため、物差しではなく参考値として見てください。近5走の「余力材料」は、読み込んだレースファイルと照合でき前半600m・上がり・通過順位がそろう走だけに出します（前半600mはレース全体のペースで、その馬自身の前半ではありません。公式ハロンタイムは累計がちょうど600m・1000mになる場合だけ使い、推定値は作りません）。「末脚温存」は最後の記録コーナーで後半分にいて上がり3位以内、「持久力」は上位1/3にいて上がりが上位半分という参考表示で、閾値は馬場・距離で上がりの絶対値が変わるため相対順位でそろえた目安です。同じレースの位置・上がりで付けるため、そのレースの着順とは機械的に結びつきやすく、物差しではなく参考値として見てください。斤量の（）内は前走との差です。馬体重の（）内は前走との増減で、「調教後」は当日発表前の調教後馬体重です。「斤量/馬体重」は斤量を馬体重で割った割合で、大きいほど馬体重に対して重い斤量を背負っています。「3着内」「入賞」は近5走の回数です。入賞は5着以内。レーティングはJRA公式の値が入っている馬だけ表示されます。ピークは、今日と同じ馬場・距離でのタイム更新の傾向です（斤量補正1kg＝0.1秒入り。直近の走りがベストから0.2秒以内なら↗、0.5秒以上離れれば↘、その間は→。数字はベストとの差で、小さいほど上向き）。馬場でタイムが歪むため、使うのは良・稍重の走りだけです。ピーク欄の「n走」は使った走数、「除n」は馬場で除いた走数です。**「材料不足」の印がある馬と、除いた走りのある馬は、ピークが実力どおりに出ていない可能性があるので、プールに入れるときは要注意です。**「距離の経験」は、その馬の全ての走りを距離の数直線に置いたものです。印の形は馬場（●芝・■ダート）、色は格（赤＝Ⅰ、橙＝Ⅱ、黄土＝Ⅲ、青灰＝L・OP、灰＝その他）、3着以内は塗りつぶし、4着以下は輪郭のみ。青い縦線が今日の距離です。印に触れるとレース名と着順が出ます。表示される走りの範囲は、読み込んだレースファイルにある分だけです。ベストタイムは、同競馬場・同距離の最速があればそれ、なければ同距離（他競馬場）の最速です。競馬場名の横の ↺ は左回り、↻ は右回りのコースです。「プール」列の数字は予測プールの序列で、行の薄黄色はプール入りを示します。＋でプールに入れ、↑↓で序列を入れ替え、✕で外せます（予測ファイルがなければ手動の空予測を作ります）。変更は表の上の「予測を保存」で予測ファイルの形式のままJSON書き出しでき、「JSONをコピー」でも取り出せます。「加点・減点」列は、タグを押すだけで記録できます（緑が加点、橙が減点。もう一度押すと外れます）。自由入力は補助で、「＋加点」「－減点」で記録します。記録は予測ファイルの factors に入り、予測タブの一覧でプールの序列と並べて見られます。列名を押すと並べ替え、続けて別の列を押すと組み合わせ（優先順に小さい数字）になります。もう一度押すと逆順、3回目でソートを全部解除して元の並びに戻ります。 <button id="btnClearEntrySort">ソート解除</button></div>
   </div>`);
   html += pane("agg", renderAggregate(r, sorted));
   html += pane("pred", renderPrediction(r));
@@ -1175,7 +1531,11 @@ function renderRace() {
   main.querySelectorAll("#entryTable th[data-k]").forEach(h => {
     if (!h.dataset.k) return;
     h.addEventListener("click", () => {
-      state.entrySort = cycleSort(state.entrySort, h.dataset.k);
+      /* 見出し3タップ目（昇順→降順→解除）でソートを全部解除して元の並びに戻す。
+         レース直前に下の解除ボタンまでスクロールしなくて済むようにする。 */
+      const cur = state.entrySort.find(s => s.key === h.dataset.k);
+      if (cur && cur.dir === -1) state.entrySort = [];
+      else state.entrySort = cycleSort(state.entrySort, h.dataset.k);
       renderRace();
     });
   });
@@ -1199,6 +1559,8 @@ function renderRace() {
   positionInk();
   bindRecords(r);
   bindPrediction(r);
+  bindEntryPool(r);
+  bindFactors(r);
   if (hasReplay) initReplay(r);
   else if (simData) initReplay(r, simData);
 }
@@ -1273,6 +1635,50 @@ function personRate(records, name, beforeDate) {
   if (!rs.length) return null;
   return { n: rs.length, win: rs.filter(v => v.finish === 1).length / rs.length, t3: rs.filter(v => v.finish <= 3).length / rs.length };
 }
+/* 余力の参考表示と着順の関係（集計タブ）。
+   対象はこのレースの出走馬の、今日より前の走り（読み込んだJSONの中だけ）。
+   同じ走りが複数馬の近5走に重なっても馬ごとに数える（馬×走りが単位）。
+   表示はそのレースの位置・上がりで付けるため着順と機械的に結びつきやすく、
+   次走予測の検証ではない。人気の偏りも分けていない。 */
+function reserveAggregateHtml(entries) {
+  const cats = [
+    { key: "reserve", label: "末脚温存" },
+    { key: "stamina", label: "持久力" },
+    { key: "none", label: "どちらでもない（判定材料あり）" },
+    { key: "na", label: "判定材料なし" },
+  ];
+  const acc = new Map(cats.map(c => [c.key, { ...c, finishes: [] }]));
+  for (const e of entries) {
+    const seen = new Set();
+    for (const run of e._c.runs) {
+      if (typeof run.finish !== "number") continue;
+      const k = `${run.date}|${run.venue}|${run.race_name}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const y = reserveInfo(run, e.horse_name);
+      if (!y || !y.judgeable) { acc.get("na").finishes.push(run.finish); continue; }
+      if (!y.labels.length) { acc.get("none").finishes.push(run.finish); continue; }
+      for (const v of y.labels) acc.get(v.cls).finishes.push(run.finish);
+    }
+  }
+  const median = a => {
+    if (!a.length) return null;
+    const b = [...a].sort((x, y) => x - y);
+    return b.length % 2 ? b[(b.length - 1) / 2] : (b[b.length / 2 - 1] + b[b.length / 2]) / 2;
+  };
+  const rowsHtml = cats.map(c => {
+    const f = acc.get(c.key).finishes;
+    const n = f.length;
+    const w = f.filter(v => v === 1).length;
+    const t3 = f.filter(v => v <= 3).length;
+    const avg = n ? f.reduce((a, b) => a + b, 0) / n : null;
+    const med = median(f);
+    return `<tr><td>${c.label}</td><td>${n}</td><td>${w}</td><td>${t3}</td><td>${n ? Math.round(t3 / n * 1000) / 10 + "%" : "―"}</td><td>${avg === null ? "―" : avg.toFixed(2)}</td><td>${med === null ? "―" : med}</td></tr>`;
+  }).join("");
+  return `<h3 style="margin:12px 0 6px">余力の参考表示と着順（このレースの出走馬の過去走）</h3>
+    <div class="scroll"><table><thead><tr><th>参考表示</th><th>分母（馬×走り）</th><th>勝ち</th><th>3着内</th><th>3着内率</th><th>平均着順</th><th>中央値着順</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
+    <div class="small muted">「末脚温存」は最後の記録コーナーで後半分・上がり3位以内、「持久力」は上位1/3・上がり上位半分で、前半600m・上がり・通過順位がそろう走だけ判定します（推定値は作りません）。同じレースの位置・上がりで付ける表示なので、そのレースの着順とは機械的に結びつきやすく、次走の予測力の検証ではありません。人気の偏りも分けていません。参考値として見てください。</div>`;
+}
 function renderAggregate(r, entries) {
   const x = r.race;
   const pm = poolMapOf(r);
@@ -1315,6 +1721,7 @@ function renderAggregate(r, entries) {
     <div class="scroll"><table id="aggTable"><thead><tr><th>馬名</th><th>プール</th>${th("通算", "all")}${th("同競馬場", "venue")}${th("同距離", "dist")}${th("重賞", "graded")}${th("逃げ率", "lead")}${th("先行率", "front")}${th("前走間隔", "interval")}${th("騎手 勝率/3着内率", "jockey")}${th("調教師 勝率/3着内率", "trainer")}</tr></thead><tbody>
     ${rows.map(v => `<tr><td><strong>${esc(v.e.horse_name)}</strong></td><td>${pm.has(v.e.horse_name) ? `<span class="poolchip">${pm.get(v.e.horse_name)}</span>` : '<span class="muted">―</span>'}</td><td>${fmtStat(v.all)}</td><td>${fmtStat(v.venue)}</td><td>${fmtStat(v.dist)}</td><td>${fmtStat(v.graded)}</td><td>${pct(v.style.lead)}</td><td>${pct(v.style.front)}</td><td>${v.interval === null ? "―" : v.interval + "日"}</td><td>${pr(v.jockey)}</td><td>${pr(v.trainer)}</td></tr>`).join("")}
     </tbody></table></div>
+    ${reserveAggregateHtml(entries)}
     <div class="small muted">成績は「出走-勝ち-3着内」。集計範囲は読み込んだJSONの中だけです（今は馬柱の近5走が中心で、結果付きのレースが増えると自動で広がります）。騎手・調教師は直近100走まで。調教師は結果付きレースからのみ集計します。${pk ? `プール番号は、予測タブで選択中の予測ファイル（${esc(pk)}.json）の番号です。` : ""}</div>
   </div>`;
 }
@@ -1724,6 +2131,7 @@ function renderPrediction(r) {
     <td>${i + 1}</td>
     ${fnCells(v.horse_name)}
     <td><strong>${esc(v.horse_name)}</strong>${p.paddock && p.paddock[v.horse_name] ? `<div class="small muted">パドック：${esc(p.paddock[v.horse_name])}</div>` : ""}</td>
+    <td>${factorChipsHtml(r, v.horse_name, true)}</td>
     <td><input type="text" class="pool-note" data-name="${esc(v.horse_name)}" value="${esc(v.note || "")}" style="width:100%"></td>
     <td style="white-space:nowrap"><button class="pool-up" data-i="${i}">↑</button><button class="pool-down" data-i="${i}">↓</button><button class="pool-out danger" data-i="${i}">外す</button></td></tr>`).join("");
   const others = (r.entries || []).filter(e => !inPool.has(e.horse_name)).map(e => `<button class="pool-in" data-name="${esc(e.horse_name)}">＋ ${esc(e.horse_name)}</button>`).join(" ");
@@ -1734,7 +2142,17 @@ function renderPrediction(r) {
     ${fileSelHtml}
     <div class="row" style="margin-bottom:6px"><label class="small">モード <select id="predModel">${modeOpts}</select></label><span class="muted small">モード名は記録用のラベルです。選んでもプールは自動で作り直されません（プールの作り直し＝モデルの実行は <strong>Muse に依頼が必要</strong>です）。変更は「予測を保存」でファイルに残ります。</span></div>
     ${p.pace ? `<div style="margin-bottom:6px"><span class="tag">展開：${esc(p.pace.expectation || "")}</span>${(p.pace.leaders || []).map(n => `<span class="tag">逃げ候補：${esc(n)}</span>`).join("")}</div>` : ""}
-    <table><thead><tr><th>順位</th><th>枠</th><th>馬番</th><th>馬名</th><th>根拠メモ</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>
+    <table><thead><tr><th>順位</th><th>枠</th><th>馬番</th><th>馬名</th><th>加点・減点</th><th>根拠メモ</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>
+    ${(() => {
+      const rankOf = name => { const i = (p.pool || []).findIndex(v => v.horse_name === name); return i < 0 ? null : i + 1; };
+      const names = [...new Set((p.factors || []).map(f => f.horse))];
+      if (!names.length) return `<h3>加点・減点の一覧</h3><div class="small muted">まだ記録がありません。出走馬テーブルの「加点・減点」列のタグを押すと、ここに馬ごとに並びます。</div>`;
+      names.sort((a, b) => (rankOf(a) ?? 99) - (rankOf(b) ?? 99));
+      const frows = names.map(name => { const e = entMap.get(name); const rk = rankOf(name);
+        return `<tr><td>${rk === null ? '<span class="muted">プール外</span>' : `<span class="poolchip">${rk}</span>`}</td><td>${e && e.frame != null ? e.frame : ""}</td><td>${e && e.number != null ? e.number : ""}</td><td><strong>${esc(name)}</strong></td><td>${factorChipsHtml(r, name, true)}</td></tr>`; }).join("");
+      return `<h3>加点・減点の一覧</h3><table><thead><tr><th>プール順位</th><th>枠</th><th>馬番</th><th>馬名</th><th>加点・減点</th></tr></thead><tbody>${frows}</tbody></table>
+      <div class="small muted">出走馬テーブルで付けたタグと自由入力が、プールの序列順（プール外は後ろ）に並びます。✕で消せます。保存すると予測ファイルの factors に入ります。</div>`;
+    })()}
     ${compareHtml}
     <h3>プールに入れる</h3>
     <div class="row">${others || '<span class="muted small">全頭がプール入りです。</span>'}</div>
@@ -1750,8 +2168,10 @@ function bindPrediction(r) {
   const createBtn = document.getElementById("btnCreatePred");
   if (createBtn) createBtn.addEventListener("click", () => {
     if (!state.predictions.has(id)) state.predictions.set(id, new Map());
-    state.predictions.get(id).set(id, { race_id: id, race_name: (r.race || {}).race_name || "", model: "手動（ダッシュボードで作成）", generated_at: new Date().toISOString(), pool: [], pace: null, notes: [], paddock: {} });
-    state.predSel.set(id, id);
+    const raceName = (r.race || {}).race_name || "";
+    const key = raceName ? `${id}_${raceName}` : id;
+    state.predictions.get(id).set(key, { race_id: id, race_name: raceName, model: "手動（ダッシュボードで作成）", generated_at: new Date().toISOString(), pool: [], pace: null, notes: [], ana_candidates: [], paddock: {}, factors: [] });
+    state.predSel.set(id, key);
     renderRace();
   });
   const fileSel = document.getElementById("predFileSel");
@@ -1767,7 +2187,7 @@ function bindPrediction(r) {
     const m = predMapOf(r);
     let key = `${id}__${label}`, n = 2;
     while (m.has(key)) key = `${id}__${label}${n++}`;
-    m.set(key, { race_id: id, race_name: (r.race || {}).race_name || "", model: "手動", generated_at: new Date().toISOString(), pool: [], pace: null, notes: [], paddock: {} });
+    m.set(key, { race_id: id, race_name: (r.race || {}).race_name || "", model: "手動", generated_at: new Date().toISOString(), pool: [], pace: null, notes: [], ana_candidates: [], paddock: {}, factors: [] });
     state.predSel.set(id, key);
     state.predTouched.add(id);
     renderRace();
@@ -1812,6 +2232,7 @@ function bindPrediction(r) {
     const msg = document.getElementById("predSaveMsg");
     try {
       renumber();
+      p.factors = p.factors || [];
       p.edited_at = new Date().toISOString();
       const direct = await savePrediction(predKeyOf(r));
       msg.textContent = direct ? "predictions フォルダに保存しました。" : "ファイルとしてダウンロードしました。predictions フォルダに入れてください。";
