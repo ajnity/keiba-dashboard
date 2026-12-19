@@ -350,7 +350,18 @@ function ingest(obj, filename) {
   persistIngest(obj, filename);
   if (Array.isArray(obj.plans)) { state.plans = obj.plans; return; }
   if (obj.race && Array.isArray(obj.entries)) {
-    state.races.set(raceIdOf(obj), obj);
+    const x = obj.race;
+    const key = raceIdOf(obj);
+    // 同じ日付・競馬場・レース名でレース番号の有無だけ違う旧形式ファイルは重複として寄せる
+    let dup = false;
+    for (const [k, r] of state.races) {
+      const y = r.race || {};
+      if (k !== key && y.date === x.date && y.venue === x.venue && y.race_name === x.race_name) {
+        if (x.race_number == null && y.race_number != null) dup = true;
+        else if (x.race_number != null && y.race_number == null) state.races.delete(k);
+      }
+    }
+    if (!dup) state.races.set(key, obj);
   } else if (obj.pool && obj.race_id) {
     const key = (filename || obj.race_id).replace(/\.json$/i, "");
     if (!state.predictions.has(obj.race_id)) state.predictions.set(obj.race_id, new Map());
@@ -555,6 +566,13 @@ function collectRuns(horseName, beforeDate) {
           });
         }
       }
+    }
+  }
+  // grade欄が空の過去走はレース名の括弧（例: セントライト記念(GII)）から格を補う
+  for (const p of runs.values()) {
+    if (!p.grade) {
+      const m = /[(（](G[I]+|Jpn[I]+)[)）]/.exec(p.race_name || "");
+      if (m) p.grade = m[1];
     }
   }
   return [...runs.values()].sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -916,6 +934,8 @@ function sortEntries(race, entries) {
       case "frame": return (e.frame ?? 99) * 100 + (e.number ?? 99);
       case "num": return e.number ?? 999;
       case "weight": return e.weight_carried ?? 999;
+      case "horseweight": return (e.horse_weight ?? e.horse_weight_training) ?? 9999;
+      case "weightratio": { const hw = e.horse_weight ?? e.horse_weight_training; return (e.weight_carried != null && hw) ? -(e.weight_carried / hw) : 1e9; }
       case "rating": return (e.rating === null || e.rating === undefined) ? 1e9 : -e.rating;
       case "top3": return -c.recent.top3;
       case "top5": return -c.recent.top5;
@@ -1113,7 +1133,7 @@ function renderRace() {
     <h3 style="margin-top:0">出走馬（クリックで詳細）</h3>
     
     <div class="scroll"><table id="entryTable"><thead><tr>
-      ${th("枠", "frame")}${th("馬番", "num")}${th("馬名", "name")}${th("プール", "pool")}${th("着順", "finish")}${th("タイム", "time")}${th("性齢", "")}${th("斤量", "weight")}<th>騎手</th><th>調教師</th>${th("レーティング", "rating")}${th("前走", "recent")}<th>近5走</th>${th("3着内", "top3")}${th("入賞", "top5")}${th("ピーク", "trend")}${th("ベストタイム", "best")}<th>距離の経験</th>${th("僅差負け", "narrow")}
+      ${th("枠", "frame")}${th("馬番", "num")}${th("馬名", "name")}${th("プール", "pool")}${th("着順", "finish")}${th("タイム", "time")}${th("性齢", "")}${th("斤量", "weight")}${th("馬体重", "horseweight")}${th("斤量/馬体重", "weightratio")}<th>騎手</th><th>調教師</th>${th("レーティング", "rating")}${th("前走", "recent")}<th>近5走</th>${th("3着内", "top3")}${th("入賞", "top5")}${th("ピーク", "trend")}${th("ベストタイム", "best")}<th>距離の経験</th>${th("僅差負け", "narrow")}
     </tr></thead><tbody>
     ${sorted.map(e => `<tr class="clickable ${e.horse_name === state.currentHorse ? "selected" : ""}" data-horse="${esc(e.horse_name)}">
       <td>${e.frame ?? ""}</td><td>${e.number ?? ""}</td>
@@ -1121,7 +1141,7 @@ function renderRace() {
       <td>${poolMapOf(r).has(e.horse_name) ? `<span class="poolchip">${poolMapOf(r).get(e.horse_name)}</span>` : '<span class="muted">―</span>'}</td>
       <td>${e.result && e.result.finish ? esc(e.result.finish) + "着" : ""}</td>
       <td>${e.result && e.result.time ? esc(e.result.time) : ""}</td>
-      <td>${esc(e.sex_age || "")}</td><td>${e.weight_carried ?? ""}${(() => { const pw = e.past_races && e.past_races[0] ? e.past_races[0].weight_carried : null; if (e.weight_carried == null || pw == null) return ""; const d = Math.round((e.weight_carried - pw) * 10) / 10; const s = d > 0 ? "+" + d : d < 0 ? "" + d : "±0"; return ` <span class="muted small">(${s})</span>`; })()}</td><td>${esc(e.jockey || "")}</td><td>${esc(e.trainer || "")}</td>
+      <td>${esc(e.sex_age || "")}</td><td>${e.weight_carried ?? ""}${(() => { const pw = e.past_races && e.past_races[0] ? e.past_races[0].weight_carried : null; if (e.weight_carried == null || pw == null) return ""; const d = Math.round((e.weight_carried - pw) * 10) / 10; const s = d > 0 ? "+" + d : d < 0 ? "" + d : "±0"; return ` <span class="muted small">(${s})</span>`; })()}</td><td>${(() => { const hw = e.horse_weight ?? e.horse_weight_training; if (hw == null) return '<span class="muted">―</span>'; const d = e.horse_weight != null ? e.horse_weight_diff : e.horse_weight_training_diff; const ds = d == null ? "" : ` <span class="muted small">(${d > 0 ? "+" + d : d})</span>`; const mark = e.horse_weight == null ? ' <span class="muted small">調教後</span>' : ""; return hw + ds + mark; })()}</td><td>${(() => { const hw = e.horse_weight ?? e.horse_weight_training; return (e.weight_carried != null && hw) ? (e.weight_carried / hw * 100).toFixed(2) + "%" : '<span class="muted">―</span>'; })()}</td><td>${esc(e.jockey || "")}</td><td>${esc(e.trainer || "")}</td>
       <td>${(e.rating === null || e.rating === undefined) ? '<span class="muted">―</span>' : esc(e.rating)}</td>
       <td>${e.past_races && e.past_races[0] ? esc(e.past_races[0].finish ?? "") + "着" : ""}</td>
       <td>${e._c.recent.starts ? e._c.recent.seq.join("・") : '<span class="muted">―</span>'}</td>
@@ -1133,7 +1153,7 @@ function renderRace() {
       <td>${e._c.narrowCount ? e._c.narrowCount + "回" : ""}</td>
     </tr>`).join("")}
     </tbody></table></div>
-    <div class="muted small" style="margin-top:6px">斤量の（）内は前走との差です。「3着内」「入賞」は近5走の回数です。入賞は5着以内。レーティングはJRA公式の値が入っている馬だけ表示されます。ピークは、今日と同じ馬場・距離でのタイム更新の傾向です（斤量補正1kg＝0.1秒入り。直近の走りがベストから0.2秒以内なら↗、0.5秒以上離れれば↘、その間は→。数字はベストとの差で、小さいほど上向き）。馬場でタイムが歪むため、使うのは良・稍重の走りだけです。ピーク欄の「n走」は使った走数、「除n」は馬場で除いた走数です。**「材料不足」の印がある馬と、除いた走りのある馬は、ピークが実力どおりに出ていない可能性があるので、プールに入れるときは要注意です。**「距離の経験」は、その馬の全ての走りを距離の数直線に置いたものです。印の形は馬場（●芝・■ダート）、色は格（赤＝Ⅰ、橙＝Ⅱ、黄土＝Ⅲ、青灰＝L・OP、灰＝その他）、3着以内は塗りつぶし、4着以下は輪郭のみ。青い縦線が今日の距離です。印に触れるとレース名と着順が出ます。表示される走りの範囲は、読み込んだレースファイルにある分だけです。ベストタイムは、同競馬場・同距離の最速があればそれ、なければ同距離（他競馬場）の最速です。競馬場名の横の ↺ は左回り、↻ は右回りのコースです。列名を押すと並べ替え、続けて別の列を押すと組み合わせ（優先順に小さい数字）になります。もう一度押すと逆順、さらにもう一度で解除です。 <button id="btnClearEntrySort">ソート解除</button></div>
+    <div class="muted small" style="margin-top:6px">斤量の（）内は前走との差です。馬体重の（）内は前走との増減で、「調教後」は当日発表前の調教後馬体重です。「斤量/馬体重」は斤量を馬体重で割った割合で、大きいほど馬体重に対して重い斤量を背負っています。「3着内」「入賞」は近5走の回数です。入賞は5着以内。レーティングはJRA公式の値が入っている馬だけ表示されます。ピークは、今日と同じ馬場・距離でのタイム更新の傾向です（斤量補正1kg＝0.1秒入り。直近の走りがベストから0.2秒以内なら↗、0.5秒以上離れれば↘、その間は→。数字はベストとの差で、小さいほど上向き）。馬場でタイムが歪むため、使うのは良・稍重の走りだけです。ピーク欄の「n走」は使った走数、「除n」は馬場で除いた走数です。**「材料不足」の印がある馬と、除いた走りのある馬は、ピークが実力どおりに出ていない可能性があるので、プールに入れるときは要注意です。**「距離の経験」は、その馬の全ての走りを距離の数直線に置いたものです。印の形は馬場（●芝・■ダート）、色は格（赤＝Ⅰ、橙＝Ⅱ、黄土＝Ⅲ、青灰＝L・OP、灰＝その他）、3着以内は塗りつぶし、4着以下は輪郭のみ。青い縦線が今日の距離です。印に触れるとレース名と着順が出ます。表示される走りの範囲は、読み込んだレースファイルにある分だけです。ベストタイムは、同競馬場・同距離の最速があればそれ、なければ同距離（他競馬場）の最速です。競馬場名の横の ↺ は左回り、↻ は右回りのコースです。列名を押すと並べ替え、続けて別の列を押すと組み合わせ（優先順に小さい数字）になります。もう一度押すと逆順、さらにもう一度で解除です。 <button id="btnClearEntrySort">ソート解除</button></div>
   </div>`);
   html += pane("agg", renderAggregate(r, sorted));
   html += pane("pred", renderPrediction(r));
