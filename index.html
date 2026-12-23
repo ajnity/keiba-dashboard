@@ -34,6 +34,10 @@
   .small { font-size:12px; }
   .tag { display:inline-block; padding:1px 7px; border-radius:10px; background:var(--accent-bg); color:var(--accent); font-size:12px; margin-right:4px; }
   .tag.warn { background:#fdf0e9; color:var(--warn); }
+  .tag.apt-good { background:#e6f4ea; color:#137333; }
+  .tag.apt-bad { background:#fce8e6; color:#a50e0e; }
+  .tag.apt-none { background:#f1f3f4; color:#5f6368; }
+  .tag.apt-unknown { background:#fef7e0; color:#b06000; border:1px dashed #b06000; }
   .poolchip { display:inline-block; min-width:20px; text-align:center; padding:1px 5px; border-radius:10px; background:#fdf6d8; border:1px solid #c9a227; color:#7a5c00; font-weight:700; font-size:12px; }
   tr.inpool { background:#fffbe8; }
   tr.inpool:hover { background:#fdf6d8; }
@@ -842,14 +846,20 @@ async function savePrediction(key) {
 
 /* ========= 集計（ファイル横断） ========= */
 // その馬の全ての走りを集める：各レースJSONの entries（当該レースの結果）と past_races の両方から。
+function runKey(p) {
+  // 同じ走りでも取得元でレース名が省略形／正式名に分かれるため、そろう項目で同定して二重に数えない
+  if (p.date && p.venue && p.distance && p.finish && p.time)
+    return `${p.date}|${p.venue}|${p.distance}|${p.finish}|${p.time}`;
+  return `${p.date}|${p.venue}|${String(p.race_name || "").replace(/[(（][^)）]*[)）]\s*$/, "")}`;
+}
 function collectRuns(horseName, beforeDate) {
-  const runs = new Map(); // key: date|venue|race_name
+  const runs = new Map(); // key: runKey()
   // 馬ごとの通算履歴（histories/）があれば土台にする。レースファイル側は grade の補完などに使う
   const hist = state.histories.get(horseName);
   if (hist) {
     for (const p of hist.runs || []) {
       if (beforeDate && p.date >= beforeDate) continue;
-      const key = `${p.date}|${p.venue}|${p.race_name}`;
+      const key = runKey(p);
       if (!runs.has(key)) runs.set(key, p);
     }
   }
@@ -858,7 +868,7 @@ function collectRuns(horseName, beforeDate) {
       for (const p of e.past_races || []) {
         if (e.horse_name !== horseName) continue;
         if (beforeDate && p.date >= beforeDate) continue;
-        const key = `${p.date}|${p.venue}|${p.race_name}`;
+        const key = runKey(p);
         const ex = runs.get(key);
         if (!ex) runs.set(key, p);
         else if (!ex.grade && p.grade) ex.grade = p.grade;
@@ -866,7 +876,8 @@ function collectRuns(horseName, beforeDate) {
       if (e.horse_name === horseName && e.result && e.result.finish) {
         const x = r.race;
         if (beforeDate && x.date >= beforeDate) continue;
-        const key = `${x.date}|${x.venue}|${x.race_name}`;
+        const key = runKey({ date: x.date, venue: x.venue, race_name: x.race_name,
+          distance: x.distance, finish: e.result.finish, time: e.result.time });
         const ex2 = runs.get(key);
         if (ex2 && !ex2.grade && x.grade) ex2.grade = x.grade;
         if (!ex2) {
@@ -1084,6 +1095,7 @@ function renderHorseDb() {
     ${fromRace ? `<div class="small" style="margin-bottom:4px">対象レース：${esc(fx.date)} ${esc(fx.venue)}${turnIcon(fx.venue)} ${esc(fx.race_name)}（${esc(fx.grade || "")}）から見た詳細です。近走と分析は、そのレースより前の走りだけが対象です。</div>` : ""}
     <div class="row"><button id="btnHorseBack">← 馬の検索に戻る</button><button id="btnHorseExit">レース画面に戻る</button></div>
     <div class="row" style="margin:6px 0">${tags}</div>
+    ${fromRace ? aptitudeHtml({ horse_name: name }, fromRace) : ""}
     <div class="small muted">集計は、データベースに保存されているレースと各馬の近5走から集めた範囲です。全キャリアではありません。</div>
     ${runsTable(runsG, fromRace ? "近走（対象レースより前・新しい順）" : "近走（新しい順）")}
     ${bandHtml}
@@ -1362,6 +1374,66 @@ function past5Html(e, gradedOnly) {
     return `<div class="pr${rowCls}"><span class="fin${finCls}">${p.finish ?? "―"}着</span><span>${gradeBadge(p)}<span class="rn">${esc(p.race_name || "")}</span> <span class="meta">${esc(p.venue || "")}${esc(p.surface || "")}${esc(p.distance || "")} ${esc((p.date || "").slice(5))}</span><br><span class="meta">${mg !== null && p.finish > 1 ? "着差" + mg.toFixed(1) + "秒" : p.finish === 1 && mg !== null ? Math.abs(mg).toFixed(1) + "秒差で勝ち" : ""}${p.popularity ? " " + esc(p.popularity) + "人気" : ""}${p.agari_3f ? " 上り" + esc(p.agari_3f) : ""}</span>${p.finish === 1 ? ' <span class="winbadge">単勝</span>' : (p.finish === 2 || p.finish === 3) && !ref ? ' <span class="placebadge">複勝圏</span>' : ""}${ref ? ` <span class="mref ${ref.cls}">${ref.label}</span>` : ""}${reserveHtml(p, e.horse_name)}</span></div>`;
   }).join("")}</div>`;
 }
+/* 適性タグ4区分（2026-12-23採用）：条件ごとに 好走あり／経験して凡走／経験なし／不明。
+   馬場状態などの空欄がある走りは「経験なし」と誤表示せず「不明」に分ける。
+   条件に当てはまる走りが既にあれば、その実績を優先する（空欄走が他にあっても好走・凡走は確定）。
+   going の表記ゆれ（稍・不などの略記）も正規化する。物差しではなく確認材料。 */
+function normGoing(g) {
+  if (!g) return null;
+  const s = String(g).trim();
+  if (s === "稍" || s === "稍重") return "稍重";
+  if (s === "不" || s === "不良") return "不良";
+  if (s === "重" || s === "重馬場") return "重";
+  if (s === "良") return "良";
+  return s;
+}
+const SLOPE_VENUES = ["中山", "京都", "中京"]; // 高低差3.5m以上の坂コース（course_data.md）
+function aptitudeOf(runs, matchFn, unknownFn) {
+  const matched = runs.filter(matchFn);
+  const top3 = matched.filter(p => p.finish && p.finish <= 3).length;
+  const unknown = runs.filter(unknownFn).length;
+  let label;
+  if (top3 > 0) label = "好走あり";
+  else if (matched.length > 0) label = "経験して凡走";
+  else if (unknown > 0) label = "不明";
+  else label = "経験なし";
+  return { label, runs: matched.length, top3, unknown };
+}
+function aptitudeTags(runs, race) {
+  const x = race.race;
+  return [
+    ["道悪（稍重・重・不良）", aptitudeOf(runs,
+      p => ["稍重", "重", "不良"].includes(normGoing(p.going)),
+      p => !normGoing(p.going))],
+    [`同競馬場・同${x.surface || ""}`, aptitudeOf(runs,
+      p => p.venue === x.venue && p.surface === x.surface,
+      p => !p.venue || !p.surface)],
+    [`同距離・同${x.surface || ""}`, aptitudeOf(runs,
+      p => p.surface === x.surface && p.distance === x.distance,
+      p => !p.surface || p.distance == null)],
+    ["坂コース（中山・京都・中京）", aptitudeOf(runs,
+      p => SLOPE_VENUES.includes(p.venue),
+      p => !p.venue)],
+  ];
+}
+function aptitudeHtml(e, race) {
+  const runs = collectRuns(e.horse_name, race.race.date);
+  if (!runs.length) return '<div class="muted small">適性タグ：過去走データなし（不明）</div>';
+  const cls = { "好走あり": "apt-good", "経験して凡走": "apt-bad", "経験なし": "apt-none", "不明": "apt-unknown" };
+  const tags = aptitudeTags(runs, race).map(([name, a]) =>
+    `<span class="tag ${cls[a.label]}" title="${esc(name)}：${a.runs}走・3着内${a.top3}回${a.unknown ? "／判定できない空欄走" + a.unknown + "走" : ""}">${esc(name)}：${a.label}${a.runs ? `（${a.runs}走・3着内${a.top3}）` : ""}${a.label === "不明" ? `（空欄${a.unknown}走）` : ""}</span>`).join(" ");
+  return `<div style="margin:4px 0"><span class="muted small">適性タグ（確認材料）：</span>${tags}</div>`;
+}
+function historyHtml(e, race) {
+  const hist = state.histories.get(e.horse_name);
+  const runs = collectRuns(e.horse_name, race.race.date);
+  const pastKeys = new Set((e.past_races || []).slice(0, 5).map(p => `${p.date}|${p.venue}`));
+  const older = runs.filter(p => !pastKeys.has(`${p.date}|${p.venue}`));
+  if (!hist && !older.length) return '<div class="muted small">通算履歴は未読み込みです（histories/ の馬JSONを選ぶと、近5走の外の走りがここに出ます）</div>';
+  const same = p => p.venue === race.race.venue && p.surface === race.race.surface && p.distance === race.race.distance;
+  const rows = older.map(p => `<div class="pr${p.finish === 1 ? " win" : (p.finish === 2 || p.finish === 3) ? " place" : ""}"><span class="fin${p.finish === 1 ? " f1" : (p.finish === 2 || p.finish === 3) ? " f23" : ""}">${p.finish ?? "―"}着</span><span>${gradeBadge(p)}<span class="rn">${esc(p.race_name || "")}</span> <span class="meta">${esc(p.venue || "")}${esc(p.surface || "")}${esc(p.distance || "")} ${esc(p.going || "")} ${esc((p.date || "").slice(0, 10))}</span>${same(p) ? ' <span class="tag">同条件</span>' : ""}<br><span class="meta">${p.time ? esc(p.time) : ""}${p.agari_3f ? " 上り" + esc(p.agari_3f) : ""}${p.popularity ? " " + esc(p.popularity) + "人気" : ""}</span></span></div>`).join("");
+  return `<div class="muted small">通算${runs.length}走（対象レースより前）${hist ? "／取得元 " + esc(hist.source || "") + " " + esc(hist.fetched_at || "") : ""}。近5走の外は${older.length}走${older.some(same) ? "、同条件は" + older.filter(same).length + "走" : ""}。</div>${older.length ? `<div class="past5">${rows}</div>` : ""}`;
+}
 function finishBadge(finish) {
   if (finish === null || finish === undefined || finish === "") return "";
   const cls = finish === 1 ? " win" : (finish === 2 || finish === 3) ? " place" : "";
@@ -1635,11 +1707,11 @@ function renderRace() {
       <td>${e._c.narrowCount ? e._c.narrowCount + "回" : ""}</td>
     </tr>${showDetail ? `<tr class="entry-detail"><td colspan="24"><div class="entry-detail-grid${isOpen ? "" : " past-only"}">
       ${isOpen ? `<div><h4>加点・減点（${esc(e.horse_name)}）</h4><div class="factorcell">${factorCellHtml(r, e)}</div></div>` : ""}
-      <div><h4>${isOpen ? "近5走詳細" : "近5走のうち重賞だけ"}（${esc(e.horse_name)}）</h4>${past5Html(e, !isOpen)}</div>
+      <div><h4>${isOpen ? "近5走詳細" : "近5走のうち重賞だけ"}（${esc(e.horse_name)}）</h4>${isOpen ? aptitudeHtml(e, r) : ""}${past5Html(e, !isOpen)}${isOpen ? `<h4 style="margin-top:10px">通算履歴（近5走の外）</h4>${historyHtml(e, r)}` : ""}</div>
     </div></td></tr>` : ""}`;
     }).join("")}
     </tbody></table></div>
-    <div class="muted small" style="margin-top:6px">近5走着順と前走・着順の色分けは過去走／結果の着順で、1着（単勝的中）は赤、2・3着（複勝圏）は橙、それ以外は通常色です。▼で開く近5走詳細でも、1着は赤で「単勝」、2・3着は橙で「複勝圏」の印が付きます。レース名の前のバッジは格で、GⅠは金、GⅡは銀、GⅢは銅、L・OPは灰です（着順の色とは別に格だけを示します）。単勝・複勝のオッズ列は通常色で、記録済みの最新時点（確定→発走1時間前→前日の順。複勝オッズが記録されていないレースは「―」）を表示します。近5走の着差参考表示は、着順を問わず勝ち馬と0.1秒差以内を「単勝圏内」、0.3秒以内を「複勝圏内」とし、両方に当てはまる場合は単勝圏内を優先します（1着馬自身は「単勝」の印）。閾値は目安です。ペースや位置取りで意味が変わるため、物差しではなく参考値として見てください。近5走の「余力材料」は、読み込んだレースファイルと照合でき前半600m・上がり・通過順位がそろう走だけに出します（前半600mはレース全体のペースで、その馬自身の前半ではありません。公式ハロンタイムは累計がちょうど600m・1000mになる場合だけ使い、推定値は作りません）。「末脚温存」は最後の記録コーナーで後半分にいて上がり3位以内、「持久力」は上位1/3にいて上がりが上位半分という参考表示で、閾値は馬場・距離で上がりの絶対値が変わるため相対順位でそろえた目安です。同じレースの位置・上がりで付けるため、そのレースの着順とは機械的に結びつきやすく、物差しではなく参考値として見てください。斤量の（）内は前走との差です。馬体重の（）内は前走との増減で、「調教後」は当日発表前の調教後馬体重です。「斤量/馬体重」は斤量を馬体重で割った割合で、大きいほど馬体重に対して重い斤量を背負っています。「3着内」「入賞」は近5走の回数です。入賞は5着以内。レーティングはJRA公式の値が入っている馬だけ表示されます。ピークは、今日と同じ馬場・距離でのタイム更新の傾向です（斤量補正1kg＝0.1秒入り。直近の走りがベストから0.2秒以内なら↗、0.5秒以上離れれば↘、その間は→。数字はベストとの差で、小さいほど上向き）。馬場でタイムが歪むため、使うのは良・稍重の走りだけです。ピーク欄の「n走」は使った走数、「重/不良n走除外」は馬場で除いた走数です。悪い備考ではありません。**「材料不足」の印がある馬と、除いた走りのある馬は、ピークが実力どおりに出ていない可能性があるので、プールに入れるときは要注意です。**「距離の経験」は、その馬の全ての走りを距離の数直線に置いたものです。印の形は馬場（●芝・■ダート）、色は格（赤＝Ⅰ、橙＝Ⅱ、黄土＝Ⅲ、青灰＝L・OP、灰＝その他）、3着以内は塗りつぶし、4着以下は輪郭のみ。青い縦線が今日の距離です。印に触れるとレース名と着順が出ます。表示される走りの範囲は、読み込んだレースファイルにある分だけです。ベストタイムは、同競馬場・同距離の最速があればそれ、なければ同距離（他競馬場）の最速です。競馬場名の横の ↺ は左回り、↻ は右回りのコースです。「プール」列の数字は予測プールの序列で、行の薄黄色はプール入りを示します。＋でプールに入れ、↑↓で序列を入れ替え、✕で外せます（予測ファイルがなければ手動の空予測を作ります）。変更は表の上の「予測を保存（JSON書き出し）」で予測ファイルとして保存でき、保存したファイルは予測タブでも選択中になります。表の上の「予測ファイル」で読み込んだ予測を選ぶと、その予測が選択中になり、プールや加点・減点がこの表に反映されます（予測タブの読込選択と同じです）。加点・減点は▼で開いた詳細の中で、タグを押すだけで記録できます（緑が加点、橙が減点。もう一度押すと外れます）。自由入力は補助で、「＋加点」「－減点」で記録します。記録は予測ファイルの factors に入り、予測タブの一覧でプールの序列と並べて見られます。列名を押すと並べ替え、続けて別の列を押すと組み合わせ（優先順に小さい数字）になります。もう一度押すと逆順、3回目でソートを全部解除して元の並びに戻ります。 <button id="btnClearEntrySort">ソート解除</button></div>
+    <div class="muted small" style="margin-top:6px">近5走着順と前走・着順の色分けは過去走／結果の着順で、1着（単勝的中）は赤、2・3着（複勝圏）は橙、それ以外は通常色です。▼で開く近5走詳細でも、1着は赤で「単勝」、2・3着は橙で「複勝圏」の印が付きます。レース名の前のバッジは格で、GⅠは金、GⅡは銀、GⅢは銅、L・OPは灰です（着順の色とは別に格だけを示します）。単勝・複勝のオッズ列は通常色で、記録済みの最新時点（確定→発走1時間前→前日の順。複勝オッズが記録されていないレースは「―」）を表示します。近5走の着差参考表示は、着順を問わず勝ち馬と0.1秒差以内を「単勝圏内」、0.3秒以内を「複勝圏内」とし、両方に当てはまる場合は単勝圏内を優先します（1着馬自身は「単勝」の印）。閾値は目安です。ペースや位置取りで意味が変わるため、物差しではなく参考値として見てください。近5走の「余力材料」は、読み込んだレースファイルと照合でき前半600m・上がり・通過順位がそろう走だけに出します（前半600mはレース全体のペースで、その馬自身の前半ではありません。公式ハロンタイムは累計がちょうど600m・1000mになる場合だけ使い、推定値は作りません）。「末脚温存」は最後の記録コーナーで後半分にいて上がり3位以内、「持久力」は上位1/3にいて上がりが上位半分という参考表示で、閾値は馬場・距離で上がりの絶対値が変わるため相対順位でそろえた目安です。同じレースの位置・上がりで付けるため、そのレースの着順とは機械的に結びつきやすく、物差しではなく参考値として見てください。斤量の（）内は前走との差です。馬体重の（）内は前走との増減で、「調教後」は当日発表前の調教後馬体重です。「斤量/馬体重」は斤量を馬体重で割った割合で、大きいほど馬体重に対して重い斤量を背負っています。「3着内」「入賞」は近5走の回数です。入賞は5着以内。レーティングはJRA公式の値が入っている馬だけ表示されます。ピークは、今日と同じ馬場・距離でのタイム更新の傾向です（斤量補正1kg＝0.1秒入り。直近の走りがベストから0.2秒以内なら↗、0.5秒以上離れれば↘、その間は→。数字はベストとの差で、小さいほど上向き）。馬場でタイムが歪むため、使うのは良・稍重の走りだけです。ピーク欄の「n走」は使った走数、「重/不良n走除外」は馬場で除いた走数です。悪い備考ではありません。**「材料不足」の印がある馬と、除いた走りのある馬は、ピークが実力どおりに出ていない可能性があるので、プールに入れるときは要注意です。**「距離の経験」は、その馬の全ての走りを距離の数直線に置いたものです。印の形は馬場（●芝・■ダート）、色は格（赤＝Ⅰ、橙＝Ⅱ、黄土＝Ⅲ、青灰＝L・OP、灰＝その他）、3着以内は塗りつぶし、4着以下は輪郭のみ。青い縦線が今日の距離です。印に触れるとレース名と着順が出ます。表示される走りの範囲は、読み込んだレースファイルにある分だけです。ベストタイムは、同競馬場・同距離の最速があればそれ、なければ同距離（他競馬場）の最速です。競馬場名の横の ↺ は左回り、↻ は右回りのコースです。「プール」列の数字は予測プールの序列で、行の薄黄色はプール入りを示します。＋でプールに入れ、↑↓で序列を入れ替え、✕で外せます（予測ファイルがなければ手動の空予測を作ります）。変更は表の上の「予測を保存（JSON書き出し）」で予測ファイルとして保存でき、保存したファイルは予測タブでも選択中になります。表の上の「予測ファイル」で読み込んだ予測を選ぶと、その予測が選択中になり、プールや加点・減点がこの表に反映されます（予測タブの読込選択と同じです）。適性タグは▼詳細の上部に出る確認材料で、道悪・同競馬場・同距離・坂コースごとに「好走あり（その条件で3着内）／経験して凡走（走って着外のみ）／経験なし／不明」の4区分です。馬場状態などの空欄がある走りは「経験なし」とは出さず「不明」に分けます（条件に当てはまる実績が既にあればそちらを優先）。物差しではなく参考値です。加点・減点は▼で開いた詳細の中で、タグを押すだけで記録できます（緑が加点、橙が減点。もう一度押すと外れます）。自由入力は補助で、「＋加点」「－減点」で記録します。記録は予測ファイルの factors に入り、予測タブの一覧でプールの序列と並べて見られます。列名を押すと並べ替え、続けて別の列を押すと組み合わせ（優先順に小さい数字）になります。もう一度押すと逆順、3回目でソートを全部解除して元の並びに戻ります。 <button id="btnClearEntrySort">ソート解除</button></div>
   </div>`);
   html += pane("agg", renderAggregate(r, sorted));
   html += pane("pred", renderPrediction(r));
