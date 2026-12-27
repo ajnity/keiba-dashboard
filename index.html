@@ -144,6 +144,13 @@
   .entry-tools button.tagfilter-good.on { background:#137333; color:#fff; border-color:#137333; font-weight:700; }
   .entry-tools button.tagfilter-bad.on { background:#a50e0e; color:#fff; border-color:#a50e0e; font-weight:700; }
   .tag.apt-hit { outline:2px solid currentColor; outline-offset:1px; font-weight:800; }
+  .tag.review-plus { background:#e6f4ea; color:#137333; font-weight:700; }
+  .tag.review-minus { background:#fce8e6; color:#a50e0e; font-weight:700; }
+  .tag.review-neutral { background:#f1f3f4; color:#5f6368; font-weight:700; }
+  .review-item { margin:6px 0; padding:6px 8px; border-left:3px solid var(--line, #dddcd6); background:#fff; }
+  .review-item.plus { border-left-color:#137333; }
+  .review-item.minus { border-left-color:#a50e0e; }
+  .review-item .review-head { font-weight:700; margin-bottom:2px; }
   .aptchips { margin-top:2px; white-space:nowrap; }
   .aptchips .tag { padding:0 5px; margin-right:2px; font-size:11px; }
   .entry-toggle { padding:1px 4px; font-size:12px; line-height:1.4; }
@@ -1482,6 +1489,42 @@ function goingAptitudeHtml(e, race) {
     `<span class="tag ${clsMap[t.label]}${i === hitIdx && tagFilterMatch(all, state.entryTagFilter) ? " apt-hit" : ""}" title="${esc(name)}：${t.label}（${t.runs}走・3着内${t.top3}回）">${APT_SHORT[i]}${t.label === "好走あり" ? "緑" : t.label === "経験して凡走" ? "赤" : t.label === "不明" ? "？" : "―"}</span>`).join("");
   return `<div class="aptchips" title="適性タグ4区分（緑=好走あり、赤=経験して凡走、―=経験なし、？=不明）">${chips}</div>`;
 }
+/* 過去講評（2026-12-27追加）：histories/<馬名>.json の reviews。
+   1件は {date, race_name, venue, mark: plus|minus|neutral, run（走り）, read（読み）,
+   next_caution（次回注意）, source（出典：映像／記事／数字）}。
+   「結果」は実績で分かるので持たない。mark は次回への加点・減点の目印。
+   表示はレース日以前の講評だけ（未来の講評を過去のレース表示に混ぜない）。 */
+const REVIEW_MARK = { plus: ["加点", "review-plus"], minus: ["減点", "review-minus"], neutral: ["中立", "review-neutral"] };
+function reviewsOf(e, race) {
+  const hist = state.histories.get(e.horse_name);
+  const list = (hist && Array.isArray(hist.reviews)) ? hist.reviews : [];
+  const raceDate = race && race.race ? race.race.date : null;
+  return list
+    .filter(rv => rv && (!raceDate || !rv.date || rv.date <= raceDate))
+    .slice()
+    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+}
+function reviewCellHtml(e, race) {
+  const list = reviewsOf(e, race);
+  if (!list.length) return "";
+  const latest = list[0];
+  const [label, cls] = REVIEW_MARK[latest.mark] || REVIEW_MARK.neutral;
+  const title = `過去講評${list.length}件。直近は${latest.date || ""} ${latest.venue || ""}${latest.race_name || ""}（${label}）。次回注意：${latest.next_caution || "―"}。▼で開くと講評一覧が出ます`;
+  return `<span class="tag ${cls}" title="${esc(title)}">${label}${list.length > 1 ? " " + list.length + "件" : ""}</span>`;
+}
+function reviewsHtml(e, race) {
+  const list = reviewsOf(e, race);
+  if (!list.length) return "";
+  const items = list.map(rv => {
+    const [label, cls] = REVIEW_MARK[rv.mark] || REVIEW_MARK.neutral;
+    const row = (k, v) => v ? `<div><span class="muted small">${k}：</span>${esc(v)}</div>` : "";
+    return `<div class="review-item ${esc(rv.mark || "neutral")}">
+      <div class="review-head">${esc(rv.date || "")} ${esc(rv.venue || "")}${esc(rv.race_name || "")} <span class="tag ${cls}">${label}</span>${rv.source ? ` <span class="muted small">出典：${esc(rv.source)}</span>` : ""}</div>
+      ${row("走り", rv.run)}${row("読み", rv.read)}${row("次回注意", rv.next_caution)}
+    </div>`;
+  }).join("");
+  return `<h4 style="margin-top:10px">過去講評（${list.length}件）</h4>${items}`;
+}
 /* クッション値の数直線（2026-12-27追加、同日に数直線表示へ変更）：過去走（近5走＋通算履歴）のうち
    値が確認できた芝の走りを、6.0〜12.0の数直線に1走1点で置く。上段＝3着内（塗りつぶし）、
    下段＝着外（輪郭のみ）で、同じ値の点は縦にずらして重なりが見えるようにする。
@@ -1895,7 +1938,7 @@ function renderRace() {
       <label class="muted small" title="当日クッション値を手で入れると、数直線の帯と目印がその値に動きます。空にすると記録値に戻ります">クッション値 <input id="cushionManual" type="number" step="0.1" min="6" max="12" style="width:64px" placeholder="${typeof x.cushion_value === "number" ? x.cushion_value.toFixed(1) : ""}" value="${typeof state.cushionManual === "number" ? state.cushionManual : ""}"></label>
     </div>
     <div class="scroll entry-scroll"><table id="entryTable"><thead><tr>
-      <th title="加点・減点と近5走詳細の開閉">詳細</th>${th("枠", "frame")}${th("馬番", "num")}${th("馬名", "name")}<th>騎手</th>${th("プール", "pool")}${th("単勝", "odds")}<th>複勝</th>${th("着順", "finish")}${th("タイム", "time")}${th("性齢", "")}${th("斤量", "weight")}${th("馬体重", "horseweight")}${th("斤量/馬体重", "weightratio")}<th>調教師</th>${th("レーティング", "rating")}${th("前走", "recent")}<th title="近5走の着順。赤=1着、橙=2・3着（複勝圏）。詳細は▼で開きます">近5走着順</th>${th("3着内", "top3")}${th("入賞", "top5")}${th("ピーク", "trend")}${th("ベストタイム", "best")}<th title="適性タグ4区分（道悪・同競馬場・同距離・坂コース）の色印。緑=好走あり、赤=経験して凡走、―=経験なし、？=不明">馬場適性</th><th title="過去走（近5走＋通算履歴）の芝の走りのうち、JRA公式クッション値が確認できた分を6〜12の数直線に1走1点で置いたもの。上段＝3着内（緑・塗りつぶし）、下段＝着外（赤・輪郭のみ）。前日から今日へのグラデーション帯と、今日の青い矢印・前日の灰色破線が目印です。どこで負けたかも同じ重さで読む確認材料です">クッション値</th><th>距離の経験</th>${th("僅差負け", "narrow")}
+      <th title="加点・減点と近5走詳細の開閉">詳細</th>${th("枠", "frame")}${th("馬番", "num")}${th("馬名", "name")}<th>騎手</th>${th("プール", "pool")}${th("単勝", "odds")}<th>複勝</th>${th("着順", "finish")}${th("タイム", "time")}${th("性齢", "")}${th("斤量", "weight")}${th("馬体重", "horseweight")}${th("斤量/馬体重", "weightratio")}<th>調教師</th>${th("レーティング", "rating")}${th("前走", "recent")}<th title="近5走の着順。赤=1着、橙=2・3着（複勝圏）。詳細は▼で開きます">近5走着順</th>${th("3着内", "top3")}${th("入賞", "top5")}${th("ピーク", "trend")}${th("ベストタイム", "best")}<th title="過去講評（historiesのreviews）。直近講評の目印で、緑＝次回へ加点、赤＝減点、灰＝中立。空欄は講評なし。▼で開くと走り・読み・次回注意の一覧が出ます">過去講評</th><th title="適性タグ4区分（道悪・同競馬場・同距離・坂コース）の色印。緑=好走あり、赤=経験して凡走、―=経験なし、？=不明">馬場適性</th><th title="過去走（近5走＋通算履歴）の芝の走りのうち、JRA公式クッション値が確認できた分を6〜12の数直線に1走1点で置いたもの。上段＝3着内（緑・塗りつぶし）、下段＝着外（赤・輪郭のみ）。前日から今日へのグラデーション帯と、今日の青い矢印・前日の灰色破線が目印です。どこで負けたかも同じ重さで読む確認材料です">クッション値</th><th>距離の経験</th>${th("僅差負け", "narrow")}
     </tr></thead><tbody>
     ${sorted.map(e => {
       const openKey = raceIdOf(r) + "|" + e.horse_name;
@@ -1918,17 +1961,18 @@ function renderRace() {
       <td>${e._c.recent.starts ? e._c.recent.top5 + "回" : ""}</td>
       <td>${e._c.trend ? (e._c.trend.arrow ? e._c.trend.arrow + ` <span class="muted small">${e._c.trend.delta.toFixed(1)}（${e._c.trend.used}走${e._c.trend.dropped ? "・重/不良" + e._c.trend.dropped + "走除外" : ""}）</span>` : `<span class="muted">―</span> <span class="tag warn">材料不足${e._c.trend.dropped ? "・重/不良" + e._c.trend.dropped + "走除外" : ""}</span>`) : '<span class="muted">―</span>'}</td>
       <td>${e._c.sameCond ? esc(e._c.sameCond.run.time) + ` <span class="muted small">(${esc(e._c.sameCond.run.date.slice(5))} ${esc(e._c.sameCond.run.going || "")})</span>` : e._c.distBest ? esc(e._c.distBest.run.time) + ` <span class="muted small">(${esc(e._c.distBest.run.venue)}${turnIcon(e._c.distBest.run.venue)} ${esc(e._c.distBest.run.date.slice(5))})</span>` : '<span class="muted">なし</span>'}</td>
+      <td>${reviewCellHtml(e, r)}</td>
       <td>${goingAptitudeHtml(e, r)}</td>
       <td>${cushionHtml(e._c.cushion, r)}</td>
       <td>${distLineSVG(e._c.runs, x)}</td>
       <td>${e._c.narrowCount ? e._c.narrowCount + "回" : ""}</td>
-    </tr>${showDetail ? `<tr class="entry-detail"><td colspan="26"><div class="entry-detail-grid${isOpen ? "" : " past-only"}">
+    </tr>${showDetail ? `<tr class="entry-detail"><td colspan="27"><div class="entry-detail-grid${isOpen ? "" : " past-only"}">
       ${isOpen ? `<div><h4>加点・減点（${esc(e.horse_name)}）</h4><div class="factorcell">${factorCellHtml(r, e)}</div></div>` : ""}
-      <div><h4>${isOpen ? "近5走詳細" : "近5走のうち重賞だけ"}（${esc(e.horse_name)}）</h4>${isOpen ? aptitudeHtml(e, r) : ""}${past5Html(e, !isOpen)}${isOpen ? `<h4 style="margin-top:10px">通算履歴（近5走の外）</h4>${historyHtml(e, r)}` : ""}</div>
+      <div><h4>${isOpen ? "近5走詳細" : "近5走のうち重賞だけ"}（${esc(e.horse_name)}）</h4>${isOpen ? aptitudeHtml(e, r) : ""}${isOpen ? reviewsHtml(e, r) : ""}${past5Html(e, !isOpen)}${isOpen ? `<h4 style="margin-top:10px">通算履歴（近5走の外）</h4>${historyHtml(e, r)}` : ""}</div>
     </div></td></tr>` : ""}`;
     }).join("")}
     </tbody></table></div>
-    <div class="muted small" style="margin-top:6px">近5走着順と前走・着順の色分けは過去走／結果の着順で、1着（単勝的中）は赤、2・3着（複勝圏）は橙、それ以外は通常色です。▼で開く近5走詳細でも、1着は赤で「単勝」、2・3着は橙で「複勝圏」の印が付きます。レース名の前のバッジは格で、GⅠは金、GⅡは銀、GⅢは銅、L・OPは灰です（着順の色とは別に格だけを示します）。単勝・複勝のオッズ列は通常色で、記録済みの最新時点（確定→発走1時間前→前日の順。複勝オッズが記録されていないレースは「―」）を表示します。近5走の着差参考表示は、着順を問わず勝ち馬と0.1秒差以内を「単勝圏内」、0.3秒以内を「複勝圏内」とし、両方に当てはまる場合は単勝圏内を優先します（1着馬自身は「単勝」の印）。閾値は目安です。ペースや位置取りで意味が変わるため、物差しではなく参考値として見てください。近5走の「余力材料」は、読み込んだレースファイルと照合でき前半600m・上がり・通過順位がそろう走だけに出します（前半600mはレース全体のペースで、その馬自身の前半ではありません。公式ハロンタイムは累計がちょうど600m・1000mになる場合だけ使い、推定値は作りません）。「末脚温存」は最後の記録コーナーで後半分にいて上がり3位以内、「持久力」は上位1/3にいて上がりが上位半分という参考表示で、閾値は馬場・距離で上がりの絶対値が変わるため相対順位でそろえた目安です。同じレースの位置・上がりで付けるため、そのレースの着順とは機械的に結びつきやすく、物差しではなく参考値として見てください。斤量の（）内は前走との差です。馬体重の（）内は前走との増減で、「調教後」は当日発表前の調教後馬体重です。「斤量/馬体重」は斤量を馬体重で割った割合で、大きいほど馬体重に対して重い斤量を背負っています。「3着内」「入賞」は近5走の回数です。入賞は5着以内。レーティングはJRA公式の値が入っている馬だけ表示されます。ピークは、今日と同じ馬場・距離でのタイム更新の傾向です（斤量補正1kg＝0.1秒入り。直近の走りがベストから0.2秒以内なら↗、0.5秒以上離れれば↘、その間は→。数字はベストとの差で、小さいほど上向き）。馬場でタイムが歪むため、使うのは良・稍重の走りだけです。ピーク欄の「n走」は使った走数、「重/不良n走除外」は馬場で除いた走数です。悪い備考ではありません。**「材料不足」の印がある馬と、除いた走りのある馬は、ピークが実力どおりに出ていない可能性があるので、プールに入れるときは要注意です。**「距離の経験」は、その馬の全ての走りを距離の数直線に置いたものです。印の形は馬場（●芝・■ダート）、色は格（赤＝Ⅰ、橙＝Ⅱ、黄土＝Ⅲ、青灰＝L・OP、灰＝その他）、3着以内は塗りつぶし、4着以下は輪郭のみ。青い縦線が今日の距離です。印に触れるとレース名と着順が出ます。表示される走りの範囲は、読み込んだレースファイルにある分だけです。ベストタイムは、同競馬場・同距離の最速があればそれ、なければ同距離（他競馬場）の最速です。競馬場名の横の ↺ は左回り、↻ は右回りのコースです。「プール」列の数字は予測プールの序列で、行の薄黄色はプール入りを示します。＋でプールに入れ、↑↓で序列を入れ替え、✕で外せます（予測ファイルがなければ手動の空予測を作ります）。変更は表の上の「予測を保存（JSON書き出し）」で予測ファイルとして保存でき、保存したファイルは予測タブでも選択中になります。表の上の「予測ファイル」で読み込んだ予測を選ぶと、その予測が選択中になり、プールや加点・減点がこの表に反映されます（予測タブの読込選択と同じです）。適性タグは▼詳細の上部に出る確認材料で、道悪・同競馬場・同距離・坂コースごとに「好走あり（その条件で3着内）／経験して凡走（走って着外のみ）／経験なし／不明」の4区分です。馬場状態などの空欄がある走りは「経験なし」とは出さず「不明」に分けます（条件に当てはまる実績が既にあればそちらを優先）。物差しではなく参考値です。表の上の「道悪 緑」「同場 赤」などのボタンは、タグごとに緑（好走あり）・赤（経験して凡走）の馬だけを抽出します。もう一度押すか「抽出解除」で全頭に戻ります。馬場適性列の小さい印は適性タグ4区分の色で、抽出中のタグは太い枠で示します。「クッション値」は、過去走（近5走＋通算履歴）の芝の走りのうちJRA公式クッション値（芝の反発の強さ。8〜10が標準、低いほど軟らかい）が確認できた分を、6〜12の数直線に1走1点で置いた確認材料です。上段の緑の塗りつぶし点が3着内、下段の赤い輪郭だけの点が着外で、同じ値の点は縦にずらしてあります。薄緑の帯は標準帯8〜10です。前日値から当日値へはグラデーションの帯（前日側が薄く、当日側が濃い青）で、当日は青い矢印と縦線、前日は灰色の破線です。当日値はレースファイルの記録がなければ対応表の日付・競馬場の値で補い、表の上の「クッション値」欄へ手入力もできます（空にすると記録値に戻ります）。点に触れると日付・レース名・着順・値が出ます。どこで強いかだけでなく、どこで負けたかも同じ重さで読んでください。点がない側は、その側の走りで値が確認できていないという意味で、経験がないこととは違います。「未確認n走」は海外走や値を取得できていない開催分の走数で、推測では埋めていません。クッション値は開催日・競馬場ごとの値なので、同じ日の走りは同じ値になります。物差しではなく参考値です。加点・減点は▼で開いた詳細の中で、タグを押すだけで記録できます（緑が加点、橙が減点。もう一度押すと外れます）。自由入力は補助で、「＋加点」「－減点」で記録します。記録は予測ファイルの factors に入り、予測タブの一覧でプールの序列と並べて見られます。列名を押すと並べ替え、続けて別の列を押すと組み合わせ（優先順に小さい数字）になります。もう一度押すと逆順、3回目でソートを全部解除して元の並びに戻ります。 <button id="btnClearEntrySort">ソート解除</button></div>
+    <div class="muted small" style="margin-top:6px">近5走着順と前走・着順の色分けは過去走／結果の着順で、1着（単勝的中）は赤、2・3着（複勝圏）は橙、それ以外は通常色です。▼で開く近5走詳細でも、1着は赤で「単勝」、2・3着は橙で「複勝圏」の印が付きます。レース名の前のバッジは格で、GⅠは金、GⅡは銀、GⅢは銅、L・OPは灰です（着順の色とは別に格だけを示します）。単勝・複勝のオッズ列は通常色で、記録済みの最新時点（確定→発走1時間前→前日の順。複勝オッズが記録されていないレースは「―」）を表示します。近5走の着差参考表示は、着順を問わず勝ち馬と0.1秒差以内を「単勝圏内」、0.3秒以内を「複勝圏内」とし、両方に当てはまる場合は単勝圏内を優先します（1着馬自身は「単勝」の印）。閾値は目安です。ペースや位置取りで意味が変わるため、物差しではなく参考値として見てください。近5走の「余力材料」は、読み込んだレースファイルと照合でき前半600m・上がり・通過順位がそろう走だけに出します（前半600mはレース全体のペースで、その馬自身の前半ではありません。公式ハロンタイムは累計がちょうど600m・1000mになる場合だけ使い、推定値は作りません）。「末脚温存」は最後の記録コーナーで後半分にいて上がり3位以内、「持久力」は上位1/3にいて上がりが上位半分という参考表示で、閾値は馬場・距離で上がりの絶対値が変わるため相対順位でそろえた目安です。同じレースの位置・上がりで付けるため、そのレースの着順とは機械的に結びつきやすく、物差しではなく参考値として見てください。斤量の（）内は前走との差です。馬体重の（）内は前走との増減で、「調教後」は当日発表前の調教後馬体重です。「斤量/馬体重」は斤量を馬体重で割った割合で、大きいほど馬体重に対して重い斤量を背負っています。「3着内」「入賞」は近5走の回数です。入賞は5着以内。レーティングはJRA公式の値が入っている馬だけ表示されます。ピークは、今日と同じ馬場・距離でのタイム更新の傾向です（斤量補正1kg＝0.1秒入り。直近の走りがベストから0.2秒以内なら↗、0.5秒以上離れれば↘、その間は→。数字はベストとの差で、小さいほど上向き）。馬場でタイムが歪むため、使うのは良・稍重の走りだけです。ピーク欄の「n走」は使った走数、「重/不良n走除外」は馬場で除いた走数です。悪い備考ではありません。**「材料不足」の印がある馬と、除いた走りのある馬は、ピークが実力どおりに出ていない可能性があるので、プールに入れるときは要注意です。**「距離の経験」は、その馬の全ての走りを距離の数直線に置いたものです。印の形は馬場（●芝・■ダート）、色は格（赤＝Ⅰ、橙＝Ⅱ、黄土＝Ⅲ、青灰＝L・OP、灰＝その他）、3着以内は塗りつぶし、4着以下は輪郭のみ。青い縦線が今日の距離です。印に触れるとレース名と着順が出ます。表示される走りの範囲は、読み込んだレースファイルにある分だけです。ベストタイムは、同競馬場・同距離の最速があればそれ、なければ同距離（他競馬場）の最速です。競馬場名の横の ↺ は左回り、↻ は右回りのコースです。「プール」列の数字は予測プールの序列で、行の薄黄色はプール入りを示します。＋でプールに入れ、↑↓で序列を入れ替え、✕で外せます（予測ファイルがなければ手動の空予測を作ります）。変更は表の上の「予測を保存（JSON書き出し）」で予測ファイルとして保存でき、保存したファイルは予測タブでも選択中になります。表の上の「予測ファイル」で読み込んだ予測を選ぶと、その予測が選択中になり、プールや加点・減点がこの表に反映されます（予測タブの読込選択と同じです）。適性タグは▼詳細の上部に出る確認材料で、道悪・同競馬場・同距離・坂コースごとに「好走あり（その条件で3着内）／経験して凡走（走って着外のみ）／経験なし／不明」の4区分です。馬場状態などの空欄がある走りは「経験なし」とは出さず「不明」に分けます（条件に当てはまる実績が既にあればそちらを優先）。物差しではなく参考値です。表の上の「道悪 緑」「同場 赤」などのボタンは、タグごとに緑（好走あり）・赤（経験して凡走）の馬だけを抽出します。もう一度押すか「抽出解除」で全頭に戻ります。馬場適性列の小さい印は適性タグ4区分の色で、抽出中のタグは太い枠で示します。「クッション値」は、過去走（近5走＋通算履歴）の芝の走りのうちJRA公式クッション値（芝の反発の強さ。8〜10が標準、低いほど軟らかい）が確認できた分を、6〜12の数直線に1走1点で置いた確認材料です。上段の緑の塗りつぶし点が3着内、下段の赤い輪郭だけの点が着外で、同じ値の点は縦にずらしてあります。薄緑の帯は標準帯8〜10です。前日値から当日値へはグラデーションの帯（前日側が薄く、当日側が濃い青）で、当日は青い矢印と縦線、前日は灰色の破線です。当日値はレースファイルの記録がなければ対応表の日付・競馬場の値で補い、表の上の「クッション値」欄へ手入力もできます（空にすると記録値に戻ります）。点に触れると日付・レース名・着順・値が出ます。どこで強いかだけでなく、どこで負けたかも同じ重さで読んでください。点がない側は、その側の走りで値が確認できていないという意味で、経験がないこととは違います。「未確認n走」は海外走や値を取得できていない開催分の走数で、推測では埋めていません。クッション値は開催日・競馬場ごとの値なので、同じ日の走りは同じ値になります。物差しではなく参考値です。「過去講評」は、その馬の過去レースについて残した講評（走り・読み・次回注意）がある馬だけに出る目印で、緑＝次回へ加点、赤＝減点、灰＝中立です。直近の講評の目印を表示し、件数が2件以上のときは件数も出ます。▼で開くと講評一覧が読めます。講評はhistoriesの馬JSONに保存され、結果そのものは実績で分かるため講評には入れていません。加点・減点は▼で開いた詳細の中で、タグを押すだけで記録できます（緑が加点、橙が減点。もう一度押すと外れます）。自由入力は補助で、「＋加点」「－減点」で記録します。記録は予測ファイルの factors に入り、予測タブの一覧でプールの序列と並べて見られます。列名を押すと並べ替え、続けて別の列を押すと組み合わせ（優先順に小さい数字）になります。もう一度押すと逆順、3回目でソートを全部解除して元の並びに戻ります。 <button id="btnClearEntrySort">ソート解除</button></div>
   </div>`);
   html += pane("agg", renderAggregate(r, sorted));
   html += pane("pred", renderPrediction(r));
