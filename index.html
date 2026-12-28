@@ -1890,6 +1890,75 @@ function commentPaneHtml(r) {
   <div class="scroll"><table><thead><tr><th>馬番</th><th>馬名</th><th>厩舎コメント</th><th>最終追い切り</th><th>判定</th><th>根拠</th><th>着順</th><th>騎手コメント（前走）</th><th>騎手コメント（今日）</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
 
+/* 馬場・天気タブ（2026-12-28追加）：参加競馬場の天候と馬場をレース画面と分けて見る。
+   クッション値（芝＋路盤の反発）と含水率（路盤のみの水分）は測定対象が違うので、
+   2本の数直線を並べ、その「ズレ」（含水率から予想されるクッション値との差）を
+   第二軸にする。ズレの基準線は競馬場別にペアが8件以上たまったら回帰で引く。
+   開催日数は荒れの代理参考値。草丈は野芝/洋芝別の幅をそのまま出す。 */
+function babaNumberLine(label, min, max, band, points, unit) {
+  const W = 520, H = 44, pad = 14;
+  const px = v => pad + (Math.max(min, Math.min(max, v)) - min) / (max - min) * (W - pad * 2);
+  let s = `<svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}の数直線" style="max-width:${W}px;display:block">`;
+  if (band) s += `<rect x="${px(band[0])}" y="14" width="${px(band[1]) - px(band[0])}" height="10" fill="#2e7d32" opacity="0.18"><title>標準帯 ${band[0]}〜${band[1]}${unit}</title></rect>`;
+  s += `<line x1="${pad}" y1="19" x2="${W - pad}" y2="19" stroke="currentColor" opacity="0.35"/>`;
+  for (let v = Math.ceil(min); v <= max; v++) {
+    if ((max - min) > 14 && v % 5 !== 0) continue;
+    s += `<line x1="${px(v)}" y1="15" x2="${px(v)}" y2="23" stroke="currentColor" opacity="0.35"/><text x="${px(v)}" y="38" font-size="10" text-anchor="middle" fill="currentColor" opacity="0.65">${v}</text>`;
+  }
+  for (const p of points) {
+    if (typeof p.v !== "number") continue;
+    s += p.prev
+      ? `<line x1="${px(p.v)}" y1="6" x2="${px(p.v)}" y2="26" stroke="currentColor" stroke-dasharray="3 3" opacity="0.55"><title>${esc(p.label)} ${p.v.toFixed(1)}${unit}</title></line>`
+      : `<circle cx="${px(p.v)}" cy="19" r="6" fill="#1565c0"><title>${esc(p.label)} ${p.v.toFixed(1)}${unit}</title></circle><text x="${px(p.v)}" y="10" font-size="11" font-weight="700" text-anchor="middle" fill="#1565c0">${p.v.toFixed(1)}</text>`;
+  }
+  return s + "</svg>";
+}
+function cushionMoisturePairs(venue) {
+  const seen = new Map();
+  for (const rr of state.races.values()) {
+    const q = rr.race || {};
+    if (q.venue !== venue || typeof q.cushion_value !== "number") continue;
+    const m = [q.moisture_turf_goal, q.moisture_turf_4corner].filter(v => typeof v === "number");
+    if (m.length) seen.set(q.date, { date: q.date, cushion: q.cushion_value, moisture: m.reduce((a, b) => a + b, 0) / m.length });
+  }
+  return [...seen.values()].sort((a, b) => a.date < b.date ? -1 : 1);
+}
+function renderBabaWeather(r) {
+  const x = r.race;
+  const meeting = (x.meeting_no && x.meeting_day) ? `第${x.meeting_no}回${esc(x.venue)}競馬 ${x.meeting_day}日目`
+    : x.meeting_day ? `${x.meeting_day}日目` : "未記録";
+  const cushion = typeof x.cushion_value === "number" ? x.cushion_value
+    : (typeof CUSHION_VALUES[`${x.date}|${x.venue}`] === "number" ? CUSHION_VALUES[`${x.date}|${x.venue}`] : null);
+  const moist = [x.moisture_turf_goal, x.moisture_turf_4corner].filter(v => typeof v === "number");
+  const moistAvg = moist.length ? moist.reduce((a, b) => a + b, 0) / moist.length : null;
+  const pairs = cushionMoisturePairs(x.venue);
+  let zureHtml;
+  if (pairs.length >= 8 && cushion != null && moistAvg != null) {
+    const n = pairs.length, mx = pairs.reduce((a, p) => a + p.moisture, 0) / n, my = pairs.reduce((a, p) => a + p.cushion, 0) / n;
+    const den = pairs.reduce((a, p) => a + (p.moisture - mx) ** 2, 0);
+    const slope = den ? pairs.reduce((a, p) => a + (p.moisture - mx) * (p.cushion - my), 0) / den : 0;
+    const expected = my + slope * (moistAvg - mx), zure = cushion - expected;
+    zureHtml = `<strong>ズレ ${zure >= 0 ? "+" : ""}${zure.toFixed(2)}</strong>（含水率${moistAvg.toFixed(1)}%から予想されるクッション値${expected.toFixed(2)}に対して実測${cushion.toFixed(1)}。${esc(x.venue)}のペア${n}件の回帰が基準。プラスは路盤の水分の割に表層が硬い／芝が立っている側、マイナスはその逆）`;
+  } else {
+    zureHtml = `ズレの基準線はまだ引けません（${esc(x.venue)}のクッション値×含水率ペアは現在${pairs.length}件、8件以上で回帰を引いて表示します）。それまでは下の2本の数直線を並べて読んでください。クッション値は芝＋路盤の反発、含水率は路盤だけの水分で、測定対象が違います。`;
+  }
+  const change = (cushion != null && typeof x.cushion_value_prev_day === "number")
+    ? `前日 ${x.cushion_value_prev_day.toFixed(1)} → 当日 ${cushion.toFixed(1)}（${cushion - x.cushion_value_prev_day >= 0 ? "+" : ""}${(cushion - x.cushion_value_prev_day).toFixed(1)}）` : "前日値 未記録";
+  return `<div class="card"><h3 style="margin-top:0">馬場・天気（${esc(x.venue)} ${esc(x.date)}）</h3>
+  <div class="muted small" style="margin-bottom:8px">参加競馬場の天候と馬場を、レースの判断画面と分けて見るための画面です。物差しではなく参考値です。未記録の項目は推測で埋めていません。</div>
+  <table><tbody>
+  <tr><th style="text-align:left">開催日数（荒れの代理参考値）</th><td>${meeting}${x.course_variant ? ` ／ ${esc(x.course_variant)}コース` : ""}</td></tr>
+  <tr><th style="text-align:left">天候・馬場状態</th><td>${esc(x.weather || "未記録")} ／ ${esc(x.surface || "")} ${esc(x.going || "未記録")}${typeof x.rainfall_mm === "number" ? ` ／ 降雨量 ${x.rainfall_mm}mm` : " ／ 降雨量 未記録"}</td></tr>
+  <tr><th style="text-align:left">草丈</th><td>${x.turf_grass ? esc(x.turf_grass) : "未記録"}<span class="muted small">（野芝/洋芝別の幅。長いほど抵抗が増え時計がかかりやすい、という読みの参考材料）</span></td></tr>
+  <tr><th style="text-align:left">クッション値の変化</th><td>${change}${x.measured_at ? ` <span class="muted small">測定 ${esc(x.measured_at)}</span>` : ""}</td></tr>
+  </tbody></table>
+  <h4>クッション値（6〜12、緑の帯は標準8〜10、破線は前日）</h4>
+  ${cushion != null ? babaNumberLine("クッション値", 6, 12, [8, 10], [{ v: cushion, label: "当日" }, { v: x.cushion_value_prev_day, label: "前日", prev: true }], "") : '<div class="empty">クッション値 未記録</div>'}
+  <h4>芝含水率（0〜25%、ゴール前と4コーナー）</h4>
+  ${moist.length ? babaNumberLine("芝含水率", 0, 25, null, [{ v: x.moisture_turf_goal, label: "ゴール前" }, { v: x.moisture_turf_4corner, label: "4コーナー" }], "%") : '<div class="empty">含水率 未記録</div>'}
+  <div class="muted small" style="margin-top:6px">${zureHtml}</div></div>`;
+}
+
 function renderRace() {
   rpStop(); trkStop();
   state.horseDb.active = false;
@@ -1924,7 +1993,7 @@ function renderRace() {
   let html = `<div class="card">
     <h2>${esc(x.race_name)}（${esc(x.grade || "")}）</h2>
     <div class="muted">${esc(x.date)} ${esc(x.venue)}${turnIcon(x.venue)} ${esc(x.race_number)}R ／ ${esc(x.surface)}${esc(x.distance)}m ／ 発走 ${esc(x.post_time || "未定")} ／ ${x.field_size ? x.field_size + "頭" : (r.entries && r.entries.length ? r.entries.length + "頭" : "頭数未定")}${x.going ? " ／ 馬場 " + esc(x.going) : ""}${COURSE_PROFILE[x.venue] ? " ／ 直線 " + COURSE_PROFILE[x.venue].straight + "m" : ""}${hasReplay ? ' <span class="tag">各馬ラップあり</span>' : ""}</div>
-    <div class="tabs" id="raceTabs">${tabBtn("entries", "出走馬")}${tabBtn("agg", "集計")}${tabBtn("pred", "予測")}${tabBtn("rec", "記録")}${tabBtn("cmt", "コメント")}${matchups.length ? tabBtn("h2h", "直接対決") : ""}${hasReplay ? tabBtn("replay", "再生") : simData ? tabBtn("sim", "展開予想") : ""}<span class="tab-ink" id="tabInk"></span></div>
+    <div class="tabs" id="raceTabs">${tabBtn("entries", "出走馬")}${tabBtn("baba", "馬場・天気")}${tabBtn("agg", "集計")}${tabBtn("pred", "予測")}${tabBtn("rec", "記録")}${tabBtn("cmt", "コメント")}${matchups.length ? tabBtn("h2h", "直接対決") : ""}${hasReplay ? tabBtn("replay", "再生") : simData ? tabBtn("sim", "展開予想") : ""}<span class="tab-ink" id="tabInk"></span></div>
   </div>`;
   html += pane("entries", `<div class="card">
     <h3 style="margin-top:0">出走馬（馬名クリックで詳細、▼で加点・減点と近5走）</h3>
@@ -1974,6 +2043,7 @@ function renderRace() {
     </tbody></table></div>
     <div class="muted small" style="margin-top:6px">近5走着順と前走・着順の色分けは過去走／結果の着順で、1着（単勝的中）は赤、2・3着（複勝圏）は橙、それ以外は通常色です。▼で開く近5走詳細でも、1着は赤で「単勝」、2・3着は橙で「複勝圏」の印が付きます。レース名の前のバッジは格で、GⅠは金、GⅡは銀、GⅢは銅、L・OPは灰です（着順の色とは別に格だけを示します）。単勝・複勝のオッズ列は通常色で、記録済みの最新時点（確定→発走1時間前→前日の順。複勝オッズが記録されていないレースは「―」）を表示します。近5走の着差参考表示は、着順を問わず勝ち馬と0.1秒差以内を「単勝圏内」、0.3秒以内を「複勝圏内」とし、両方に当てはまる場合は単勝圏内を優先します（1着馬自身は「単勝」の印）。閾値は目安です。ペースや位置取りで意味が変わるため、物差しではなく参考値として見てください。近5走の「余力材料」は、読み込んだレースファイルと照合でき前半600m・上がり・通過順位がそろう走だけに出します（前半600mはレース全体のペースで、その馬自身の前半ではありません。公式ハロンタイムは累計がちょうど600m・1000mになる場合だけ使い、推定値は作りません）。「末脚温存」は最後の記録コーナーで後半分にいて上がり3位以内、「持久力」は上位1/3にいて上がりが上位半分という参考表示で、閾値は馬場・距離で上がりの絶対値が変わるため相対順位でそろえた目安です。同じレースの位置・上がりで付けるため、そのレースの着順とは機械的に結びつきやすく、物差しではなく参考値として見てください。斤量の（）内は前走との差です。馬体重の（）内は前走との増減で、「調教後」は当日発表前の調教後馬体重です。「斤量/馬体重」は斤量を馬体重で割った割合で、大きいほど馬体重に対して重い斤量を背負っています。「3着内」「入賞」は近5走の回数です。入賞は5着以内。レーティングはJRA公式の値が入っている馬だけ表示されます。ピークは、今日と同じ馬場・距離でのタイム更新の傾向です（斤量補正1kg＝0.1秒入り。直近の走りがベストから0.2秒以内なら↗、0.5秒以上離れれば↘、その間は→。数字はベストとの差で、小さいほど上向き）。馬場でタイムが歪むため、使うのは良・稍重の走りだけです。ピーク欄の「n走」は使った走数、「重/不良n走除外」は馬場で除いた走数です。悪い備考ではありません。**「材料不足」の印がある馬と、除いた走りのある馬は、ピークが実力どおりに出ていない可能性があるので、プールに入れるときは要注意です。**「距離の経験」は、その馬の全ての走りを距離の数直線に置いたものです。印の形は馬場（●芝・■ダート）、色は格（赤＝Ⅰ、橙＝Ⅱ、黄土＝Ⅲ、青灰＝L・OP、灰＝その他）、3着以内は塗りつぶし、4着以下は輪郭のみ。青い縦線が今日の距離です。印に触れるとレース名と着順が出ます。表示される走りの範囲は、読み込んだレースファイルにある分だけです。ベストタイムは、同競馬場・同距離の最速があればそれ、なければ同距離（他競馬場）の最速です。競馬場名の横の ↺ は左回り、↻ は右回りのコースです。「プール」列の数字は予測プールの序列で、行の薄黄色はプール入りを示します。＋でプールに入れ、↑↓で序列を入れ替え、✕で外せます（予測ファイルがなければ手動の空予測を作ります）。変更は表の上の「予測を保存（JSON書き出し）」で予測ファイルとして保存でき、保存したファイルは予測タブでも選択中になります。表の上の「予測ファイル」で読み込んだ予測を選ぶと、その予測が選択中になり、プールや加点・減点がこの表に反映されます（予測タブの読込選択と同じです）。適性タグは▼詳細の上部に出る確認材料で、道悪・同競馬場・同距離・坂コースごとに「好走あり（その条件で3着内）／経験して凡走（走って着外のみ）／経験なし／不明」の4区分です。馬場状態などの空欄がある走りは「経験なし」とは出さず「不明」に分けます（条件に当てはまる実績が既にあればそちらを優先）。物差しではなく参考値です。表の上の「道悪 緑」「同場 赤」などのボタンは、タグごとに緑（好走あり）・赤（経験して凡走）の馬だけを抽出します。もう一度押すか「抽出解除」で全頭に戻ります。馬場適性列の小さい印は適性タグ4区分の色で、抽出中のタグは太い枠で示します。「クッション値」は、過去走（近5走＋通算履歴）の芝の走りのうちJRA公式クッション値（芝の反発の強さ。8〜10が標準、低いほど軟らかい）が確認できた分を、6〜12の数直線に1走1点で置いた確認材料です。上段の緑の塗りつぶし点が3着内、下段の赤い輪郭だけの点が着外で、同じ値の点は縦にずらしてあります。薄緑の帯は標準帯8〜10です。前日値から当日値へはグラデーションの帯（前日側が薄く、当日側が濃い青）で、当日は青い矢印と縦線、前日は灰色の破線です。当日値はレースファイルの記録がなければ対応表の日付・競馬場の値で補い、表の上の「クッション値」欄へ手入力もできます（空にすると記録値に戻ります）。点に触れると日付・レース名・着順・値が出ます。どこで強いかだけでなく、どこで負けたかも同じ重さで読んでください。点がない側は、その側の走りで値が確認できていないという意味で、経験がないこととは違います。「未確認n走」は海外走や値を取得できていない開催分の走数で、推測では埋めていません。クッション値は開催日・競馬場ごとの値なので、同じ日の走りは同じ値になります。物差しではなく参考値です。「過去講評」は、その馬の過去レースについて残した講評（走り・読み・次回注意）がある馬だけに出る目印で、緑＝次回へ加点、赤＝減点、灰＝中立です。直近の講評の目印を表示し、件数が2件以上のときは件数も出ます。▼で開くと講評一覧が読めます。講評はhistoriesの馬JSONに保存され、結果そのものは実績で分かるため講評には入れていません。加点・減点は▼で開いた詳細の中で、タグを押すだけで記録できます（緑が加点、橙が減点。もう一度押すと外れます）。自由入力は補助で、「＋加点」「－減点」で記録します。記録は予測ファイルの factors に入り、予測タブの一覧でプールの序列と並べて見られます。列名を押すと並べ替え、続けて別の列を押すと組み合わせ（優先順に小さい数字）になります。もう一度押すと逆順、3回目でソートを全部解除して元の並びに戻ります。 <button id="btnClearEntrySort">ソート解除</button></div>
   </div>`);
+  html += pane("baba", renderBabaWeather(r));
   html += pane("agg", renderAggregate(r, sorted));
   html += pane("pred", renderPrediction(r));
   html += pane("rec", renderRecords(r));
