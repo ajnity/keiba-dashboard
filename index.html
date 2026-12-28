@@ -61,6 +61,10 @@
   .fchip.minus { background:#fdeadd; color:#9a3412; border:1px solid #e0aa92; }
   .fchip button { border:none; background:none; padding:0 2px; font-size:12px; line-height:1; color:inherit; cursor:pointer; }
   .scroll { overflow-x:auto; }
+  /* 予測タブの根拠メモ（コメント）欄：他の列に押し潰されて数文字しか見えなくならないよう最小幅を持たせ、折り返して全文読める形にする */
+  .pool-table { min-width:760px; }
+  .pool-note-cell { min-width:280px; width:42%; white-space:normal; vertical-align:top; }
+  textarea.pool-note { width:100%; min-height:52px; padding:5px 8px; font:inherit; font-size:13px; line-height:1.5; border:1px solid var(--line); border-radius:6px; resize:vertical; }
   textarea { width:100%; font:inherit; padding:8px; border:1px solid var(--line); border-radius:6px; min-height:64px; }
   input[type="text"], input[type="number"] { font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
@@ -298,7 +302,7 @@ const state = {
   entryOpen: new Set(),   // 出走馬テーブルの詳細を開いている馬（raceId|馬名）
   entryGradedOpen: false, // 近走のうち重賞だけを全馬分開いているか（全体向け）
   cushionManual: null, // クッション値の手入力（当日値の上書き。null=レースJSON／対応表の値）
-  entryTagFilter: null,   // 適性タグ抽出（全体向け）: "タグ番号:good|bad"（0道悪 1同競馬場 2同距離 3坂コース）／null=全頭
+  entryTagFilter: null,   // 適性タグ抽出（全体向け）: "タグ番号:good|bad"（0道悪 1同競馬場 2同距離 3坂コース 4中長距離上がり）／null=全頭
   pastSort: [],
   aggSort: [],
   tab: "entries",
@@ -404,22 +408,61 @@ function chainSort(chain, valFn) {
    delta は「直近の走りとベストの差（秒）」で、小さいほど上向き。
    使える走りが3走未満なら arrow は null（材料不足）。プールに入れるときは要注意の目印。 */
 function trendOf(runs, surface, distance) {
-  const same = [...runs].filter(p => p.surface === surface && p.distance === distance);
-  if (!same.length) return null;
-  const ok = p => p.going === "良" || p.going === "稍重";
-  const dropped = same.filter(p => !ok(p)).length;
-  const rs = same.filter(ok)
-    .map(p => ({ sec: timeToSec(p.time), w: (typeof p.weight_carried === "number" ? p.weight_carried : null), date: p.date }))
-    .filter(p => p.sec !== null)
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  if (rs.length < 3) return { arrow: null, delta: null, used: rs.length, dropped };
-  const ws = rs.map(p => p.w).filter(w => w !== null);
-  const wmin = ws.length ? Math.min(...ws) : null;
-  const corr = p => p.sec - (p.w !== null && wmin !== null ? (p.w - wmin) * 0.1 : 0);
-  const best = Math.min(...rs.map(corr));
-  const gap = Math.round((corr(rs[rs.length - 1]) - best) * 10) / 10;
-  const arrow = gap <= 0.2 ? "↗" : gap >= 0.5 ? "↘" : "→";
-  return { arrow, delta: gap, used: rs.length, dropped };
+  /* 2026-12-29改良：同距離・良稍重だけだと材料不足が多かったため、
+     同距離→近距離（±400m）→同馬場全距離の順に広げ、距離が違う分は
+     200mあたりのペース（秒）に直して比べる。使った範囲は basis で返す。
+     重・不良は従来どおり除き、除いた数を dropped で返す。 */
+  const ok = p => p.going === "良" || p.going === "稍重" || p.going === "稍";
+  const tiers = [
+    ["同距離", p => p.surface === surface && p.distance === distance],
+    ["近距離", p => p.surface === surface && Math.abs((p.distance || 0) - distance) <= 400],
+    ["同馬場", p => p.surface === surface],
+  ];
+  let dropped = 0;
+  for (const [basis, pred] of tiers) {
+    const same = [...runs].filter(pred);
+    if (!same.length) continue;
+    dropped = same.filter(p => !ok(p)).length;
+    const rs = same.filter(ok)
+      .map(p => ({ sec: timeToSec(p.time), dist: p.distance, w: (typeof p.weight_carried === "number" ? p.weight_carried : null), date: p.date }))
+      .filter(p => p.sec !== null && p.dist)
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    if (rs.length < 3) continue;
+    const ws = rs.map(p => p.w).filter(w => w !== null);
+    const wmin = ws.length ? Math.min(...ws) : null;
+    // 200mペースに直し、斤量補正（1kg=0.1秒）は距離比で割り引く
+    const corr = p => (p.sec - (p.w !== null && wmin !== null ? (p.w - wmin) * 0.1 : 0)) / p.dist * 200;
+    const best = Math.min(...rs.map(corr));
+    const gapPace = corr(rs[rs.length - 1]) - best;
+    const gap = Math.round(gapPace * distance / 200 * 10) / 10; // 今日の距離換算の秒
+    const arrow = gap <= 0.2 ? "↗" : gap >= 0.5 ? "↘" : "→";
+    return { arrow, delta: gap, used: rs.length, dropped, basis };
+  }
+  const anySame = [...runs].filter(p => p.surface === surface);
+  if (!anySame.length) return null;
+  return { arrow: null, delta: null, used: anySame.filter(ok).length, dropped: anySame.filter(p => !ok(p)).length, basis: null };
+}
+/* 下降カット確認（2026-12-29追加）：モデルの下降定義（切る決め手は着順の継続的な悪化、
+   タイム・上がりが良ければ切らない非対称）を、近5走の着順と着差で機械的に読む。
+   直近3走の着順中央値がその前2走より3つ以上悪く、直近3走に3着内がなく、
+   着差も広がっている場合だけ「下降注意」。ピーク矢印が↗なら切らない側に倒す。 */
+function declineInfo(runs, trend) {
+  const rs = [...runs].filter(p => typeof p.finish === "number")
+    .sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5);
+  if (rs.length < 4) return { label: "材料不足", detail: `着順のある走り${rs.length}走` };
+  const med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+  const recent = rs.slice(0, 3), before = rs.slice(3);
+  const rMed = med(recent.map(p => p.finish)), bMed = med(before.map(p => p.finish));
+  const rTop3 = recent.filter(p => p.finish <= 3).length;
+  const mg = list => list.map(p => marginNum(p.margin)).filter(v => v !== null);
+  const rMg = mg(recent), bMg = mg(before);
+  const marginWorse = rMg.length && bMg.length ? med(rMg) >= med(bMg) + 0.3 : null;
+  const detail = `直近3走着順中央値${rMed}／その前${bMed}・直近3着内${rTop3}回`;
+  if (rMed >= bMed + 3 && rTop3 === 0 && marginWorse !== false) {
+    if (trend && trend.arrow === "↗") return { label: "下降？時計は良い", detail };
+    return { label: "下降注意", detail };
+  }
+  return { label: "下降なし", detail };
 }
 
 /* 距離の経験：その馬の全ての走りを距離の数直線（1000〜3600m）に置く。
@@ -715,7 +758,7 @@ function ensurePred(r) {
 /* 加点・減点要素：ワンタップのタグ選択が主で、自由入力は補助。
    予測データの factors: [{horse, kind:"plus"|"minus", text, at}] に持つ。 */
 const FACTOR_TAGS = {
-  plus: ["同条件実績", "斤量減", "末脚温存", "持久力", "前寄り位置", "格上位", "距離適性", "枠有利", "展開向き", "状態良"],
+  plus: ["同条件実績", "斤量減", "末脚温存", "持久力", "中長距離上がり", "前寄り位置", "格上位", "距離適性", "枠有利", "展開向き", "状態良"],
   minus: ["休養明け", "斤量増", "後方からの上がり", "距離未経験", "下降", "枠不利", "展開不向き", "状態不安"],
 };
 function factorsOf(r, horseName) {
@@ -1425,6 +1468,56 @@ function normGoing(g) {
   return s;
 }
 const SLOPE_VENUES = ["中山", "京都", "中京"]; // 高低差3.5m以上の坂コース（course_data.md）
+const AGARI_SLOPE_VENUES = ["中山", "阪神", "中京", "京都"]; // 中長距離上がり検証で使った坂コース
+/* 上がり順位の索引（2026-12-29追加）：読み込んだ通算履歴・レースJSON・過去走から、
+   同じレース（日付・競馬場・レース番号）の上がりを集める。分かる馬の中だけの順位なので
+   実際より上位に出やすい。分かる馬が3頭未満のレースは順位を出さない。 */
+let agariIndexCache = null;
+function agariIndex() {
+  const sizeKey = state.races.size + "|" + state.histories.size;
+  if (agariIndexCache && agariIndexCache.key === sizeKey) return agariIndexCache.map;
+  const map = new Map();
+  const add = (date, venue, num, horse, agari) => {
+    if (!date || !venue || !horse || typeof agari !== "number") return;
+    const k = `${date}|${venue}|${num ?? ""}`;
+    if (!map.has(k)) map.set(k, new Map());
+    map.get(k).set(horse, agari);
+  };
+  for (const [horse, hist] of state.histories)
+    for (const p of hist.runs || []) add(p.date, p.venue, p.race_number, horse, p.agari_3f);
+  for (const r of state.races.values()) {
+    for (const e of r.entries || []) {
+      if (e.result) add(r.race.date, r.race.venue, r.race.race_number, e.horse_name, e.result.agari_3f);
+      for (const p of e.past_races || []) add(p.date, p.venue, p.race_number, e.horse_name, p.agari_3f);
+    }
+  }
+  agariIndexCache = { key: sizeKey, map };
+  return map;
+}
+function agariRankOf(p, horseName) {
+  const m = agariIndex().get(`${p.date}|${p.venue}|${p.race_number ?? ""}`);
+  if (!m || !m.has(horseName) || m.size < 3) return null;
+  const v = m.get(horseName);
+  return { rank: [...m.values()].filter(x => x < v - 1e-9).length + 1, known: m.size };
+}
+/* 中長距離上がり（2026-12-29追加、本人の指示）：前走が2400m以上、または
+   1800〜2200mで坂コースの芝で、上がり3位以内だった実績があるか。
+   2026-12-28検証（混合69件中27件3着内、7人気以下で差）に基づく確認材料で物差しではない。 */
+function midLongAgariTag(runs, horseName) {
+  const qual = runs.filter(p => p.surface === "芝" && typeof p.distance === "number" &&
+    (p.distance >= 2400 || (p.distance >= 1800 && p.distance <= 2200 && AGARI_SLOPE_VENUES.includes(p.venue))));
+  if (!qual.length) return { label: "経験なし", runs: 0, top3: 0, unknown: 0 };
+  let hit = 0, judged = 0;
+  for (const p of qual) {
+    const r = agariRankOf(p, horseName);
+    if (!r) continue;
+    judged++;
+    if (r.rank <= 3) hit++;
+  }
+  if (hit > 0) return { label: "好走あり", runs: qual.length, top3: hit, unknown: qual.length - judged };
+  if (judged > 0) return { label: "経験して凡走", runs: qual.length, top3: 0, unknown: qual.length - judged };
+  return { label: "不明", runs: qual.length, top3: 0, unknown: qual.length };
+}
 function aptitudeOf(runs, matchFn, unknownFn) {
   const matched = runs.filter(matchFn);
   const top3 = matched.filter(p => p.finish && p.finish <= 3).length;
@@ -1436,7 +1529,7 @@ function aptitudeOf(runs, matchFn, unknownFn) {
   else label = "経験なし";
   return { label, runs: matched.length, top3, unknown };
 }
-function aptitudeTags(runs, race) {
+function aptitudeTags(runs, race, horseName) {
   const x = race.race;
   return [
     ["道悪（稍重・重・不良）", aptitudeOf(runs,
@@ -1451,14 +1544,15 @@ function aptitudeTags(runs, race) {
     ["坂コース（中山・京都・中京）", aptitudeOf(runs,
       p => SLOPE_VENUES.includes(p.venue),
       p => !p.venue)],
+    ["中長距離上がり（2400m以上／坂の中距離で上がり3位以内）", midLongAgariTag(runs, horseName)],
   ];
 }
-const APT_SHORT = ["道悪", "同場", "同距離", "坂"];
+const APT_SHORT = ["道悪", "同場", "同距離", "坂", "中長上"];
 /* 適性タグ抽出（2026-12-27追加）：タグ×色（緑=好走あり／赤=経験して凡走）で
    該当する馬だけを出走馬テーブルに残す。判定は aptitudeTags と同じ。 */
 function aptitudeTagList(e, race) {
   const runs = collectRuns(e.horse_name, race.race.date);
-  return runs.length ? aptitudeTags(runs, race) : null;
+  return runs.length ? aptitudeTags(runs, race, e.horse_name) : null;
 }
 function tagFilterMatch(tags, filter) {
   if (!filter) return true;
@@ -1471,8 +1565,8 @@ function aptitudeHtml(e, race) {
   const runs = collectRuns(e.horse_name, race.race.date);
   if (!runs.length) return '<div class="muted small">適性タグ：過去走データなし（不明）</div>';
   const cls = { "好走あり": "apt-good", "経験して凡走": "apt-bad", "経験なし": "apt-none", "不明": "apt-unknown" };
-  const tags = aptitudeTags(runs, race).map(([name, a], i) => {
-    const hit = state.entryTagFilter && tagFilterMatch(aptitudeTags(runs, race), state.entryTagFilter)
+  const tags = aptitudeTags(runs, race, e.horse_name).map(([name, a], i) => {
+    const hit = state.entryTagFilter && tagFilterMatch(aptitudeTags(runs, race, e.horse_name), state.entryTagFilter)
       && Number(state.entryTagFilter.split(":")[0]) === i ? " apt-hit" : "";
     return `<span class="tag ${cls[a.label]}${hit}" title="${esc(name)}：${a.runs}走・3着内${a.top3}回${a.unknown ? "／判定できない空欄走" + a.unknown + "走" : ""}">${esc(name)}：${a.label}${a.runs ? `（${a.runs}走・3着内${a.top3}）` : ""}${a.label === "不明" ? `（空欄${a.unknown}走）` : ""}</span>`;
   }).join(" ");
@@ -1482,7 +1576,7 @@ function aptitudeHtml(e, race) {
 function goingAptitudeHtml(e, race) {
   const runs = collectRuns(e.horse_name, race.race.date);
   if (!runs.length) return '<span class="muted small" title="適性タグ：過去走データなし">不明</span>';
-  const all = aptitudeTags(runs, race);
+  const all = aptitudeTags(runs, race, e.horse_name);
   const clsMap = { "好走あり": "apt-good", "経験して凡走": "apt-bad", "経験なし": "apt-none", "不明": "apt-unknown" };
   const hitIdx = state.entryTagFilter ? Number(state.entryTagFilter.split(":")[0]) : -1;
   const chips = all.map(([name, t], i) =>
@@ -1706,7 +1800,8 @@ function entryComputed(race, e) {
   const sameCond = bestOn(runs, p => p.venue === race.race.venue && p.surface === race.race.surface && p.distance === race.race.distance);
   const distBest = sameCond ? null : bestOn(runs, p => p.surface === race.race.surface && p.distance === race.race.distance);
   const nl = narrowLosses(runs);
-  return { runs, sameCond, distBest, narrowCount: nl.length, recent: recentStats(e), trend: trendOf(runs, race.race.surface, race.race.distance), cushion: cushionStats(runs) };
+  const trend = trendOf(runs, race.race.surface, race.race.distance);
+  return { runs, sameCond, distBest, narrowCount: nl.length, recent: recentStats(e), trend, decline: declineInfo(runs, trend), cushion: cushionStats(runs) };
 }
 function sortEntries(race, entries) {
   if (!state.entrySort.length) return entries;
@@ -2028,7 +2123,7 @@ function renderRace() {
       <td>${pastSeqHtml(e)}</td>
       <td>${e._c.recent.starts ? e._c.recent.top3 + "回" : ""}</td>
       <td>${e._c.recent.starts ? e._c.recent.top5 + "回" : ""}</td>
-      <td>${e._c.trend ? (e._c.trend.arrow ? e._c.trend.arrow + ` <span class="muted small">${e._c.trend.delta.toFixed(1)}（${e._c.trend.used}走${e._c.trend.dropped ? "・重/不良" + e._c.trend.dropped + "走除外" : ""}）</span>` : `<span class="muted">―</span> <span class="tag warn">材料不足${e._c.trend.dropped ? "・重/不良" + e._c.trend.dropped + "走除外" : ""}</span>`) : '<span class="muted">―</span>'}</td>
+      <td>${e._c.trend ? (e._c.trend.arrow ? e._c.trend.arrow + ` <span class="muted small">${e._c.trend.delta.toFixed(1)}（${e._c.trend.basis || "同距離"}${e._c.trend.used}走${e._c.trend.dropped ? "・重/不良" + e._c.trend.dropped + "走除外" : ""}）</span>` : `<span class="muted">―</span> <span class="tag warn">材料不足${e._c.trend.dropped ? "・重/不良" + e._c.trend.dropped + "走除外" : ""}</span>`) : '<span class="muted">―</span>'}${e._c.decline && e._c.decline.label !== "下降なし" ? `<br><span class="tag ${e._c.decline.label === "下降注意" ? "apt-bad" : "warn"}" title="下降カット確認：${esc(e._c.decline.detail)}。切る決め手は着順の継続的な悪化で、時計が良ければ切らない側に倒します">${esc(e._c.decline.label)}</span>` : ""}</td>
       <td>${e._c.sameCond ? esc(e._c.sameCond.run.time) + ` <span class="muted small">(${esc(e._c.sameCond.run.date.slice(5))} ${esc(e._c.sameCond.run.going || "")})</span>` : e._c.distBest ? esc(e._c.distBest.run.time) + ` <span class="muted small">(${esc(e._c.distBest.run.venue)}${turnIcon(e._c.distBest.run.venue)} ${esc(e._c.distBest.run.date.slice(5))})</span>` : '<span class="muted">なし</span>'}</td>
       <td>${reviewCellHtml(e, r)}</td>
       <td>${goingAptitudeHtml(e, r)}</td>
@@ -3632,7 +3727,7 @@ function renderPrediction(r) {
     ${fnCells(v.horse_name)}
     <td><strong>${esc(v.horse_name)}</strong></td>
     <td>${factorChipsHtml(r, v.horse_name, true)}</td>
-    <td><input type="text" class="pool-note" data-name="${esc(v.horse_name)}" value="${esc(v.note || "")}" style="width:100%"></td>
+    <td class="pool-note-cell"><textarea class="pool-note" data-name="${esc(v.horse_name)}" rows="3">${esc(v.note || "")}</textarea></td>
     <td style="white-space:nowrap"><button class="pool-up" data-i="${i}">↑</button><button class="pool-down" data-i="${i}">↓</button><button class="pool-out danger" data-i="${i}">外す</button></td></tr>`).join("");
   const others = (r.entries || []).filter(e => !inPool.has(e.horse_name)).map(e => `<button class="pool-in" data-name="${esc(e.horse_name)}">＋ ${esc(e.horse_name)}</button>`).join(" ");
   const curBase = (p.model || "").split(/[（(]/)[0].trim();
@@ -3641,7 +3736,7 @@ function renderPrediction(r) {
     ${fileSelHtml}
     <div class="row" style="margin-bottom:6px"><label class="small">モード <select id="predModel">${modeOpts}</select></label><span class="muted small">モード名は記録用のラベルです。選んでもプールは自動で作り直されません（プールの作り直し＝モデルの実行は <strong>Muse に依頼が必要</strong>です）。変更は「予測を保存」でファイルに残ります。</span></div>
     ${p.pace ? `<div style="margin-bottom:6px"><span class="tag">展開：${esc(p.pace.expectation || "")}</span>${(p.pace.leaders || []).map(n => `<span class="tag">逃げ候補：${esc(n)}</span>`).join("")}</div>` : ""}
-    <table><thead><tr><th>順位</th><th>枠</th><th>馬番</th><th>馬名</th><th>加点・減点</th><th>根拠メモ</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="scroll"><table class="pool-table"><thead><tr><th>順位</th><th>枠</th><th>馬番</th><th>馬名</th><th>加点・減点</th><th>根拠メモ</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${(() => {
       const rankOf = name => { const i = (p.pool || []).findIndex(v => v.horse_name === name); return i < 0 ? null : i + 1; };
       const names = [...new Set((p.factors || []).map(f => f.horse))];
