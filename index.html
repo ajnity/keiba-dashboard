@@ -2013,8 +2013,9 @@ function cushionMoisturePairs(venue) {
   for (const rr of state.races.values()) {
     const q = rr.race || {};
     if (q.venue !== venue || typeof q.cushion_value !== "number") continue;
-    const m = [q.moisture_turf_goal, q.moisture_turf_4corner].filter(v => typeof v === "number");
-    if (m.length) seen.set(q.date, { date: q.date, cushion: q.cushion_value, moisture: m.reduce((a, b) => a + b, 0) / m.length });
+    // ゴール前と4コーナーは別地点なので平均しない（2026-12-29本人の指摘）
+    if (typeof q.moisture_turf_goal === "number" || typeof q.moisture_turf_4corner === "number")
+      seen.set(q.date, { date: q.date, cushion: q.cushion_value, goal: q.moisture_turf_goal, corner: q.moisture_turf_4corner });
   }
   return [...seen.values()].sort((a, b) => a.date < b.date ? -1 : 1);
 }
@@ -2025,18 +2026,21 @@ function renderBabaWeather(r) {
   const cushion = typeof x.cushion_value === "number" ? x.cushion_value
     : (typeof CUSHION_VALUES[`${x.date}|${x.venue}`] === "number" ? CUSHION_VALUES[`${x.date}|${x.venue}`] : null);
   const moist = [x.moisture_turf_goal, x.moisture_turf_4corner].filter(v => typeof v === "number");
-  const moistAvg = moist.length ? moist.reduce((a, b) => a + b, 0) / moist.length : null;
   const pairs = cushionMoisturePairs(x.venue);
-  let zureHtml;
-  if (pairs.length >= 8 && cushion != null && moistAvg != null) {
-    const n = pairs.length, mx = pairs.reduce((a, p) => a + p.moisture, 0) / n, my = pairs.reduce((a, p) => a + p.cushion, 0) / n;
-    const den = pairs.reduce((a, p) => a + (p.moisture - mx) ** 2, 0);
-    const slope = den ? pairs.reduce((a, p) => a + (p.moisture - mx) * (p.cushion - my), 0) / den : 0;
-    const expected = my + slope * (moistAvg - mx), zure = cushion - expected;
-    zureHtml = `<strong>ズレ ${zure >= 0 ? "+" : ""}${zure.toFixed(2)}</strong>（含水率${moistAvg.toFixed(1)}%から予想されるクッション値${expected.toFixed(2)}に対して実測${cushion.toFixed(1)}。${esc(x.venue)}のペア${n}件の回帰が基準。プラスは路盤の水分の割に表層が硬い／芝が立っている側、マイナスはその逆）`;
-  } else {
-    zureHtml = `ズレの基準線はまだ引けません（${esc(x.venue)}のクッション値×含水率ペアは現在${pairs.length}件、8件以上で回帰を引いて表示します）。それまでは下の2本の数直線を並べて読んでください。クッション値は芝＋路盤の反発、含水率は路盤だけの水分で、測定対象が違います。`;
-  }
+  // ズレは地点ごとに別々に見る（ゴール前と4コーナーを平均しない）
+  const zureFor = (label, value, key) => {
+    const ps = pairs.filter(q => typeof q[key] === "number");
+    if (ps.length >= 8 && cushion != null && typeof value === "number") {
+      const n = ps.length, mx = ps.reduce((a, q) => a + q[key], 0) / n, my = ps.reduce((a, q) => a + q.cushion, 0) / n;
+      const den = ps.reduce((a, q) => a + (q[key] - mx) ** 2, 0);
+      const slope = den ? ps.reduce((a, q) => a + (q[key] - mx) * (q.cushion - my), 0) / den : 0;
+      const expected = my + slope * (value - mx), zure = cushion - expected;
+      return `<strong>${label}のズレ ${zure >= 0 ? "+" : ""}${zure.toFixed(2)}</strong>（含水率${value.toFixed(1)}%から予想されるクッション値${expected.toFixed(2)}に対して実測${cushion.toFixed(1)}。${esc(x.venue)}のペア${n}件の回帰が基準）`;
+    }
+    return `${label}のズレの基準線はまだ引けません（${esc(x.venue)}のペアは現在${ps.length}件、8件以上で表示します）`;
+  };
+  const zureHtml = zureFor("ゴール前", x.moisture_turf_goal, "goal") + "<br>" + zureFor("4コーナー", x.moisture_turf_4corner, "corner")
+    + "<br>クッション値は芝＋路盤の反発、含水率は路盤だけの水分で、測定対象が違います。ゴール前と4コーナーは別地点なので、同じ数直線には乗せていません。";
   const change = (cushion != null && typeof x.cushion_value_prev_day === "number")
     ? `前日 ${x.cushion_value_prev_day.toFixed(1)} → 当日 ${cushion.toFixed(1)}（${cushion - x.cushion_value_prev_day >= 0 ? "+" : ""}${(cushion - x.cushion_value_prev_day).toFixed(1)}）` : "前日値 未記録";
   return `<div class="card"><h3 style="margin-top:0">馬場・天気（${esc(x.venue)} ${esc(x.date)}）</h3>
@@ -2049,8 +2053,10 @@ function renderBabaWeather(r) {
   </tbody></table>
   <h4>クッション値（6〜12、緑の帯は標準8〜10、破線は前日）</h4>
   ${cushion != null ? babaNumberLine("クッション値", 6, 12, [8, 10], [{ v: cushion, label: "当日" }, { v: x.cushion_value_prev_day, label: "前日", prev: true }], "") : '<div class="empty">クッション値 未記録</div>'}
-  <h4>芝含水率（0〜25%、ゴール前と4コーナー）</h4>
-  ${moist.length ? babaNumberLine("芝含水率", 0, 25, null, [{ v: x.moisture_turf_goal, label: "ゴール前" }, { v: x.moisture_turf_4corner, label: "4コーナー" }], "%") : '<div class="empty">含水率 未記録</div>'}
+  <h4>芝含水率・ゴール前（0〜25%）</h4>
+  ${typeof x.moisture_turf_goal === "number" ? babaNumberLine("芝含水率ゴール前", 0, 25, null, [{ v: x.moisture_turf_goal, label: "ゴール前" }], "%") : '<div class="empty">ゴール前含水率 未記録</div>'}
+  <h4>芝含水率・4コーナー（0〜25%）</h4>
+  ${typeof x.moisture_turf_4corner === "number" ? babaNumberLine("芝含水率4コーナー", 0, 25, null, [{ v: x.moisture_turf_4corner, label: "4コーナー" }], "%") : '<div class="empty">4コーナー含水率 未記録</div>'}
   <div class="muted small" style="margin-top:6px">${zureHtml}</div></div>`;
 }
 
@@ -2062,11 +2068,12 @@ function renderRace() {
   if (!r) { main.innerHTML = '<div class="card"><div class="empty">レースを選んでください。</div></div>'; return; }
   const x = r.race;
   const hasReplay = (r.entries || []).some(e => e.result && Array.isArray(e.result.sectionals) && e.result.sectionals.length >= 4);
-  if (!hasReplay && state.tab === "replay") state.tab = "entries";
-  let simData = hasReplay ? null : buildSimData(r);
+  // 記録・再生タブは2026-12-29に本人が使っていないとして非表示（データとコードは残す）
+  if (state.tab === "replay" || state.tab === "rec") state.tab = "entries";
+  let simData = buildSimData(r);
   /* 真上トラッキングは200m区間に縛られないので、コース俯瞰が作れない距離
      （2500mなど）でも展開予想タブを出す。その場合はトラッキングだけの表示になる。 */
-  if (!simData && !hasReplay && (r.entries || []).length >= 2 && x.distance) simData = { trackOnly: true, paceText: "", estTime: 0 };
+  if (!simData && (r.entries || []).length >= 2 && x.distance) simData = { trackOnly: true, paceText: "", estTime: 0 };
   if (!simData && state.tab === "sim") state.tab = "entries";
   const matchups = buildMatchups(r);
   if (!matchups.length && state.tab === "h2h") state.tab = "entries";
@@ -2088,7 +2095,7 @@ function renderRace() {
   let html = `<div class="card">
     <h2>${esc(x.race_name)}（${esc(x.grade || "")}）</h2>
     <div class="muted">${esc(x.date)} ${esc(x.venue)}${turnIcon(x.venue)} ${esc(x.race_number)}R ／ ${esc(x.surface)}${esc(x.distance)}m ／ 発走 ${esc(x.post_time || "未定")} ／ ${x.field_size ? x.field_size + "頭" : (r.entries && r.entries.length ? r.entries.length + "頭" : "頭数未定")}${x.going ? " ／ 馬場 " + esc(x.going) : ""}${COURSE_PROFILE[x.venue] ? " ／ 直線 " + COURSE_PROFILE[x.venue].straight + "m" : ""}${hasReplay ? ' <span class="tag">各馬ラップあり</span>' : ""}</div>
-    <div class="tabs" id="raceTabs">${tabBtn("entries", "出走馬")}${tabBtn("baba", "馬場・天気")}${tabBtn("agg", "集計")}${tabBtn("pred", "予測")}${tabBtn("rec", "記録")}${tabBtn("cmt", "コメント")}${matchups.length ? tabBtn("h2h", "直接対決") : ""}${hasReplay ? tabBtn("replay", "再生") : simData ? tabBtn("sim", "展開予想") : ""}<span class="tab-ink" id="tabInk"></span></div>
+    <div class="tabs" id="raceTabs">${tabBtn("entries", "出走馬")}${tabBtn("baba", "馬場・天気")}${tabBtn("agg", "集計")}${tabBtn("pred", "予測")}${tabBtn("cmt", "コメント")}${matchups.length ? tabBtn("h2h", "直接対決") : ""}${simData ? tabBtn("sim", "展開予想") : ""}<span class="tab-ink" id="tabInk"></span></div>
   </div>`;
   html += pane("entries", `<div class="card">
     <h3 style="margin-top:0">出走馬（馬名クリックで詳細、▼で加点・減点と近5走）</h3>
@@ -2141,10 +2148,8 @@ function renderRace() {
   html += pane("baba", renderBabaWeather(r));
   html += pane("agg", renderAggregate(r, sorted));
   html += pane("pred", renderPrediction(r));
-  html += pane("rec", renderRecords(r));
   html += pane("cmt", commentPaneHtml(r));
   if (matchups.length) html += pane("h2h", matchupPaneHtml(r, matchups));
-  if (hasReplay) html += pane("replay", replayPaneHtml(r));
   if (simData) html += pane("sim", replayPaneHtml(r, simData));
   main.innerHTML = html;
   /* 横に広い表は、どの画面幅でも横スクロールできるよう自動で包む */
