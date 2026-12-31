@@ -2124,7 +2124,7 @@ function renderRace() {
       ${oddsCellsHtml(e)}
       <td>${e.result ? finishBadge(e.result.finish) : ""}</td>
       <td>${e.result && e.result.time ? esc(e.result.time) : ""}</td>
-      <td>${esc(e.sex_age || "")}</td><td>${e.weight_carried ?? ""}${(() => { const pw = e.past_races && e.past_races[0] ? e.past_races[0].weight_carried : null; if (e.weight_carried == null || pw == null) return ""; const d = Math.round((e.weight_carried - pw) * 10) / 10; const s = d > 0 ? "+" + d : d < 0 ? "" + d : "±0"; return ` <span class="muted small">(${s})</span>`; })()}</td><td>${(() => { const hw = e.horse_weight ?? e.horse_weight_training; if (hw == null) return '<span class="muted">―</span>'; const d = e.horse_weight != null ? e.horse_weight_diff : e.horse_weight_training_diff; const ds = d == null ? "" : ` <span class="muted small">(${d > 0 ? "+" + d : d})</span>`; const mark = e.horse_weight == null ? ' <span class="muted small">調教後</span>' : ""; return hw + ds + mark; })()}</td><td>${(() => { const hw = e.horse_weight ?? e.horse_weight_training; return (e.weight_carried != null && hw) ? (e.weight_carried / hw * 100).toFixed(2) + "%" : '<span class="muted">―</span>'; })()}</td><td>${esc(e.trainer || "")}</td>
+      <td>${esc(e.sex_age || "")}</td><td>${e.weight_carried ?? ""}${(() => { const pw = e.past_races && e.past_races[0] ? e.past_races[0].weight_carried : null; if (e.weight_carried == null || pw == null) return ""; const d = Math.round((e.weight_carried - pw) * 10) / 10; const s = d > 0 ? "+" + d : d < 0 ? "" + d : "±0"; return ` <span class="muted small">(${s})</span>`; })()}</td><td>${(() => { const hw = e.horse_weight ?? e.horse_weight_training; if (hw == null) return '<span class="muted">―</span>'; const d = e.horse_weight != null ? e.horse_weight_diff : e.horse_weight_training_diff; const ds = d == null ? "" : ` <span class="muted small">(${d > 0 ? "+" + d : d})</span>`; const mark = e.horse_weight == null ? ' <span class="muted small">調教後</span>' : ""; const pastW=(e.past_races||[]).slice(0,3).map(r=>r.horse_weight).filter(v=>v!=null); const trend=pastW.length?` <span class="muted small">前${pastW.join("→")}</span>`:""; return hw + ds + mark + trend; })()}</td><td>${(() => { const hw = e.horse_weight ?? e.horse_weight_training; return (e.weight_carried != null && hw) ? (e.weight_carried / hw * 100).toFixed(2) + "%" : '<span class="muted">―</span>'; })()}</td><td>${esc(e.trainer || "")}</td>
       <td>${(e.rating === null || e.rating === undefined) ? '<span class="muted">―</span>' : esc(e.rating)}</td>
       <td>${e.past_races && e.past_races[0] ? finishBadge(e.past_races[0].finish) : ""}</td>
       <td>${pastSeqHtml(e)}</td>
@@ -3613,6 +3613,14 @@ function initTrack(r, simData) {
     srcNote.textContent = `強さの材料：${sSrc}。末脚の材料：${lSrc}。`
       + (noStyle ? `通過順位の記録がなく脚質不明の馬が${noStyle}頭いて、その馬は前への行きやすさを中立にしています。` : "")
       + `再生時間は約${Math.round(trk.duration)}秒（×1）です。`;
+    /* 材料が大半欠けたレースでは、初期隊列を読みとして使わないよう先頭でも知らせる */
+    if (noStyle >= Math.ceil(horses.length / 2)) {
+      const warn = document.createElement("div");
+      warn.className = "small";
+      warn.style.cssText = "margin-bottom:6px;padding:6px 8px;border:1px solid #c90;border-radius:6px";
+      warn.textContent = `注意：このレースは${horses.length}頭中${noStyle}頭に通過順位の記録がなく、初期隊列の前後は材料ではなく中立値で並んでいます。隊列の形は読みに使わず、手動微調整で自分の想定を置く土台として使ってください。`;
+      pane.prepend(warn);
+    }
   }
   const sideNote = document.getElementById("trkSideNote");
   if (sideNote) sideNote.textContent = trk.insideRight ? "右が内側です（右回りコース）。" : "左が内側です（左回りコース）。";
